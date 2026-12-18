@@ -797,25 +797,6 @@
                                                            FontWeight="SemiBold"
                                                            Text="Hedef testi" />
                                             </StackPanel>
-                                            <Border Grid.Column="1"
-                                                    x:Name="TargetTestStatusBadge"
-                                                    Margin="6,0,0,0"
-                                                    MinWidth="42"
-                                                    Height="18"
-                                                    Padding="6,0"
-                                                    CornerRadius="6"
-                                                    BorderBrush="#509CD4FF"
-                                                    BorderThickness="1"
-                                                    Background="#33101D31"
-                                                    VerticalAlignment="Center">
-                                                <TextBlock x:Name="TargetTestStatusText"
-                                                           HorizontalAlignment="Center"
-                                                           VerticalAlignment="Center"
-                                                           FontSize="9.6"
-                                                           FontWeight="SemiBold"
-                                                           Foreground="{StaticResource SecondaryTextBrush}"
-                                                           Text="Bekliyor" />
-                                            </Border>
                                         </Grid>
                                         <TextBlock Grid.Row="1"
                                                    x:Name="TargetTestSummary"
@@ -835,6 +816,25 @@
                                                 Content="Test Et"
                                                 ToolTip="Seçili hedeflerde bağlantı testini başlat"
                                                 AutomationProperties.Name="Seçili hedeflerde bağlantı testini başlat" />
+                                            <Border Grid.Row="2"
+                                                    x:Name="TargetTestStatusBadge"
+                                                    HorizontalAlignment="Right"
+                                                    MinWidth="42"
+                                                    Height="18"
+                                                    Padding="6,0"
+                                                    CornerRadius="6"
+                                                    BorderBrush="#509CD4FF"
+                                                    BorderThickness="1"
+                                                    Background="#33101D31"
+                                                    VerticalAlignment="Center">
+                                                <TextBlock x:Name="TargetTestStatusText"
+                                                           HorizontalAlignment="Center"
+                                                           VerticalAlignment="Center"
+                                                           FontSize="9.6"
+                                                           FontWeight="SemiBold"
+                                                           Foreground="{StaticResource SecondaryTextBrush}"
+                                                           Text="Bekliyor" />
+                                            </Border>
                                     </Grid>
                                 </Border>
 
