@@ -40,20 +40,15 @@
     <Resource Include="Assets\astral-mark.png" />
     <Resource Include="Assets\astral-v2.ico" />
     <Resource Include="Assets\targets\discord.svg" />
-    <Resource Include="Assets\targets\wattpad.svg" />
     <Resource Include="Assets\targets\azar.svg" />
     <Resource Include="Assets\targets\bigo-live.svg" />
-    <Resource Include="Assets\targets\imvu.svg" />
     <Resource Include="Assets\targets\livu.svg" />
-    <Resource Include="Assets\targets\tango.svg" />
-    <Resource Include="Assets\targets\blogspot.svg" />
     <Resource Include="Assets\targets\radio-garden.svg" />
-    <Resource Include="Assets\targets\deutsche-welle.svg" />
-    <Resource Include="Assets\targets\voice-of-america.svg" />
-    <Resource Include="Assets\targets\eksi-sozluk.svg" />
-    <Resource Include="Assets\targets\grok.svg" />
-    <Resource Include="Assets\targets\imgur.svg" />
     <Resource Include="Assets\targets\pastebin.svg" />
+    <Resource Include="Assets\targets\wattpad.svg" />
+    <Resource Include="Assets\targets\roblox.svg" />
+    <Resource Include="Assets\targets\pixiv.svg" />
+    <Resource Include="Assets\targets\4chan.svg" />
   </ItemGroup>
   <ItemGroup>
     <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleToAttribute">

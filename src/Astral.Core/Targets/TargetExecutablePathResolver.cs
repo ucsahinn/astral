@@ -119,7 +119,10 @@ public sealed class WindowsTargetExecutablePathResolver : ITargetExecutablePathR
         var roots = new[]
         {
             Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
-            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86)
+            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
+            HasUserInstallPublisher(target)
+                ? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)
+                : string.Empty
         }
         .Where(path => !string.IsNullOrWhiteSpace(path) && Directory.Exists(path))
         .Distinct(StringComparer.OrdinalIgnoreCase);
@@ -220,6 +223,21 @@ public sealed class WindowsTargetExecutablePathResolver : ITargetExecutablePathR
                 trustedPath = fullPath;
                 return true;
             }
+
+            // Per-user installs are user-writable, so they are trusted only when
+            // the file carries a valid Authenticode signature from the target's
+            // declared publisher (same rule Astral applies to Discord).
+            if (OperatingSystem.IsWindows()
+                && HasUserInstallPublisher(target)
+                && IsUnderLocalApplicationData(fullPath)
+                && string.Equals(
+                    Security.AuthenticodeSignatureVerifier.TryGetSignerPublisher(fullPath),
+                    target.Metadata[TargetRegistry.UserInstallPublisherMetadataKey],
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                trustedPath = fullPath;
+                return true;
+            }
         }
         catch (Exception exception) when (
             exception is IOException
@@ -231,6 +249,25 @@ public sealed class WindowsTargetExecutablePathResolver : ITargetExecutablePathR
         }
 
         return false;
+    }
+
+    private static bool HasUserInstallPublisher(TargetDefinition target) =>
+        target.Metadata.TryGetValue(
+            TargetRegistry.UserInstallPublisherMetadataKey,
+            out var publisher)
+        && !string.IsNullOrWhiteSpace(publisher);
+
+    private static bool IsUnderLocalApplicationData(string path)
+    {
+        var root = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        if (string.IsNullOrWhiteSpace(root))
+        {
+            return false;
+        }
+
+        var normalizedRoot = Path.GetFullPath(root)
+            .TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        return path.StartsWith(normalizedRoot, StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool IsUnderProtectedInstallRoot(string path)

@@ -36,19 +36,10 @@ Astral, seçili hedef/preset tabanlı bir bağlantı yöneticisidir. Kullanıcı
 Başlangıç presetleri:
 
 - Discord: Uygulama + Web
-- Wattpad: Web
 - Bigo Live: Web
 - Azar: Web
-- Tango: Web
 - LiVU: Web
-- IMVU: Uygulama + Web
-- Blogspot: Web
 - Radio Garden: Web
-- DW: Web
-- VOA: Web
-- Ekşi Sözlük: Web
-- Grok: Web
-- Imgur: Web
 - Pastebin: Web
 
 ## Ne İşe Yarar?
@@ -56,7 +47,7 @@ Başlangıç presetleri:
 | Özellik | Kullanıcıya etkisi |
 | --- | --- |
 | Tek tuşla bağlantı | Seçili hedefler için bağlantıyı açıp kapatmayı kolaylaştırır. |
-| İlk ekranda hedef kartları | Discord, Wattpad, Blogspot, medya/haber/araç presetleri ve diğer hazır hedefler ana ekrandan seçilir. |
+| İlk ekranda hedef kartları | Discord, Bigo Live, Azar, LiVU, Radio Garden ve Pastebin kartları ana ekrandan seçilir. Türkiye'den doğrudan açılan hedefler listede tutulmaz. |
 | Domain kapsamı | Web hedeflerinde yalnızca seçili domainler Astral.WebProxy üzerinden gider; diğer domainler DIRECT kalır. |
 | Canlı durum kartları | DNS, bağlantı durumu ve hedef kapsamını sade biçimde gösterir. |
 | Tanılama paketi | Bağlantı sorunlarını, hedef uygulama kanıtını, WebProxy runtime upstream hatalarını ve kapanış temizliği durumunu incelemek için paylaşıma uygun rapor hazırlar. |
@@ -163,4 +154,4 @@ Güvenlik açığı bildirmek için [GitHub Security Advisory](https://github.co
 
 ## Lisans ve Üçüncü Taraf Notu
 
-Astral kaynak kodu bu repodaki [LICENSE](LICENSE) koşullarıyla yayınlanır. WireSock, Cloudflare WARP, Discord, Wattpad, Bigo Live, Azar, Tango, LiVU, IMVU, Blogspot ve diğer marka/adlar kendi sahiplerine aittir. Üçüncü taraf sınırları için [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) dosyasına bakın.
+Astral kaynak kodu bu repodaki [LICENSE](LICENSE) koşullarıyla yayınlanır. WireSock, Cloudflare WARP, Discord, Bigo Live, Azar, LiVU, Radio Garden, Pastebin ve diğer marka/adlar kendi sahiplerine aittir. Üçüncü taraf sınırları için [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) dosyasına bakın.

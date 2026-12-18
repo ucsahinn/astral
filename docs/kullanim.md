@@ -20,19 +20,10 @@ Hedef seçimi ana ekranın sağ panelindedir. Kartlar ayrı bir pencere açmadan
 Hazır hedefler:
 
 - Discord
-- Wattpad
 - Bigo Live
 - Azar
-- Tango
 - LiVU
-- IMVU
-- Blogspot
 - Radio Garden
-- DW
-- VOA
-- Ekşi Sözlük
-- Grok
-- Imgur
 - Pastebin
 
 Kart seçimi yalnız kapsam türünü belirler. Erişim durumunu, çalışma garantisini veya servislerin güncel durumunu iddia etmez.

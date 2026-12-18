@@ -4,23 +4,21 @@ namespace Astral.Core.Targets;
 
 public sealed class TargetRegistry
 {
+    // Signed publisher required before a per-user (LocalAppData) install is trusted.
+    public const string UserInstallPublisherMetadataKey = "userInstallPublisher";
+
     private static readonly IReadOnlyList<string> BuiltInTargetOrder =
     [
         TargetIds.Discord,
-        TargetIds.Wattpad,
         TargetIds.Azar,
         TargetIds.BigoLive,
-        TargetIds.IMVU,
         TargetIds.LiVU,
-        TargetIds.Tango,
-        TargetIds.Blogspot,
         TargetIds.RadioGarden,
-        TargetIds.DeutscheWelle,
-        TargetIds.VoiceOfAmerica,
-        TargetIds.EksiSozluk,
-        TargetIds.Grok,
-        TargetIds.Imgur,
-        TargetIds.Pastebin
+        TargetIds.Pastebin,
+        TargetIds.Wattpad,
+        TargetIds.Roblox,
+        TargetIds.Pixiv,
+        TargetIds.FourChan
     ];
 
     private static readonly IReadOnlyDictionary<string, string> NeutralMetadata =
@@ -64,25 +62,6 @@ public sealed class TargetRegistry
                 ],
                 "https://discord.com/app"),
             Create(
-                TargetIds.Wattpad,
-                "Wattpad",
-                TargetCategory.ReadingWriting,
-                TargetScopeKind.Web,
-                [
-                    "wattpad.com",
-                    "www.wattpad.com",
-                    "api.wattpad.com",
-                    "img.wattpad.com",
-                    "static.wattpad.com"
-                ],
-                [],
-                "wattpad",
-                [
-                    "wattpad.com",
-                    "www.wattpad.com"
-                ],
-                "https://www.wattpad.com"),
-            Create(
                 TargetIds.BigoLive,
                 "Bigo Live",
                 TargetCategory.LiveSocial,
@@ -121,23 +100,6 @@ public sealed class TargetRegistry
                 ],
                 "https://azarlive.com"),
             Create(
-                TargetIds.Tango,
-                "Tango",
-                TargetCategory.LiveSocial,
-                TargetScopeKind.Web,
-                [
-                    "tango.me",
-                    "www.tango.me",
-                    "api.tango.me"
-                ],
-                [],
-                "tango",
-                [
-                    "tango.me",
-                    "www.tango.me"
-                ],
-                "https://www.tango.me"),
-            Create(
                 TargetIds.LiVU,
                 "LiVU",
                 TargetCategory.LiveSocial,
@@ -159,46 +121,6 @@ public sealed class TargetRegistry
                 ],
                 "https://livuapp.com"),
             Create(
-                TargetIds.IMVU,
-                "IMVU",
-                TargetCategory.LiveSocial,
-                TargetScopeKind.ApplicationAndWeb,
-                [
-                    "imvu.com",
-                    "www.imvu.com",
-                    "secure.imvu.com",
-                    "api.imvu.com",
-                    "userimages-akm.imvu.com"
-                ],
-                ["IMVUClient.exe", "IMVU.exe"],
-                "imvu",
-                [
-                    "imvu.com",
-                    "www.imvu.com"
-                ],
-                "https://www.imvu.com"),
-            Create(
-                TargetIds.Blogspot,
-                "Blogspot",
-                TargetCategory.Blog,
-                TargetScopeKind.Web,
-                [
-                    "blogspot.com",
-                    "*.blogspot.com",
-                    "blogger.com",
-                    "www.blogger.com",
-                    "blogger.googleusercontent.com"
-                ],
-                [],
-                "blogspot",
-                [
-                    "blogspot.com",
-                    "blogger.com",
-                    "www.blogger.com",
-                    "blogger.googleusercontent.com"
-                ],
-                "https://www.blogger.com"),
-            Create(
                 TargetIds.RadioGarden,
                 "Radio Garden",
                 TargetCategory.Media,
@@ -214,97 +136,6 @@ public sealed class TargetRegistry
                     "www.radio.garden"
                 ],
                 "https://radio.garden"),
-            Create(
-                TargetIds.DeutscheWelle,
-                "DW",
-                TargetCategory.News,
-                TargetScopeKind.Web,
-                [
-                    "dw.com",
-                    "www.dw.com",
-                    "amp.dw.com",
-                    "static.dw.com"
-                ],
-                [],
-                "deutsche-welle",
-                [
-                    "dw.com",
-                    "www.dw.com"
-                ],
-                "https://www.dw.com"),
-            Create(
-                TargetIds.VoiceOfAmerica,
-                "VOA",
-                TargetCategory.News,
-                TargetScopeKind.Web,
-                [
-                    "voanews.com",
-                    "www.voanews.com",
-                    "learningenglish.voanews.com",
-                    "gdb.voanews.com"
-                ],
-                [],
-                "voice-of-america",
-                [
-                    "www.voanews.com",
-                    "voanews.com"
-                ],
-                "https://www.voanews.com"),
-            Create(
-                TargetIds.EksiSozluk,
-                "Ekşi Sözlük",
-                TargetCategory.ReadingWriting,
-                TargetScopeKind.Web,
-                [
-                    "eksisozluk.com",
-                    "www.eksisozluk.com",
-                    "eksisozluk1923.com",
-                    "www.eksisozluk1923.com"
-                ],
-                [],
-                "eksi-sozluk",
-                [
-                    "eksisozluk.com",
-                    "www.eksisozluk.com"
-                ],
-                "https://eksisozluk.com"),
-            Create(
-                TargetIds.Grok,
-                "Grok",
-                TargetCategory.Utility,
-                TargetScopeKind.Web,
-                [
-                    "grok.com",
-                    "www.grok.com",
-                    "x.ai",
-                    "www.x.ai"
-                ],
-                [],
-                "grok",
-                [
-                    "grok.com",
-                    "x.ai"
-                ],
-                "https://grok.com"),
-            Create(
-                TargetIds.Imgur,
-                "Imgur",
-                TargetCategory.Media,
-                TargetScopeKind.Web,
-                [
-                    "imgur.com",
-                    "www.imgur.com",
-                    "i.imgur.com",
-                    "api.imgur.com",
-                    "s.imgur.com"
-                ],
-                [],
-                "imgur",
-                [
-                    "imgur.com",
-                    "www.imgur.com"
-                ],
-                "https://imgur.com"),
             Create(
                 TargetIds.Pastebin,
                 "Pastebin",
@@ -322,8 +153,55 @@ public sealed class TargetRegistry
                     "pastebin.com",
                     "www.pastebin.com"
                 ],
-                "https://pastebin.com")
+                "https://pastebin.com"),
+            Create(
+                TargetIds.Wattpad,
+                "Wattpad",
+                TargetCategory.ReadingWriting,
+                TargetScopeKind.Web,
+                ["wattpad.com", "www.wattpad.com", "api.wattpad.com", "img.wattpad.com", "static.wattpad.com"],
+                [],
+                "wattpad",
+                ["wattpad.com", "www.wattpad.com"],
+                "https://www.wattpad.com"),
+            Create(
+                TargetIds.Roblox,
+                "Roblox",
+                TargetCategory.Game,
+                TargetScopeKind.ApplicationAndWeb,
+                ["roblox.com", "www.roblox.com", "web.roblox.com", "apis.roblox.com", "auth.roblox.com", "assetdelivery.roblox.com", "setup.rbxcdn.com", "rbxcdn.com", "*.rbxcdn.com"],
+                ["RobloxPlayerBeta.exe", "RobloxPlayerLauncher.exe", "RobloxStudioBeta.exe"],
+                "roblox",
+                ["roblox.com", "www.roblox.com"],
+                "https://www.roblox.com",
+                userInstallPublisher: "Roblox Corporation"),
+            Create(
+                TargetIds.Pixiv,
+                "Pixiv",
+                TargetCategory.Media,
+                TargetScopeKind.Web,
+                ["pixiv.net", "www.pixiv.net", "accounts.pixiv.net", "i.pximg.net", "s.pximg.net"],
+                [],
+                "pixiv",
+                ["pixiv.net", "www.pixiv.net"],
+                "https://www.pixiv.net"),
+            Create(
+                TargetIds.FourChan,
+                "4chan",
+                TargetCategory.Utility,
+                TargetScopeKind.Web,
+                ["4chan.org", "www.4chan.org", "boards.4chan.org", "sys.4chan.org", "4cdn.org", "i.4cdn.org", "s.4cdn.org"],
+                [],
+                "4chan",
+                ["4chan.org", "boards.4chan.org"],
+                "https://www.4chan.org")
         ]);
+    }
+
+    internal static TargetRegistry CreateDefaultWith(IEnumerable<TargetDefinition> additionalTargets)
+    {
+        var defaults = CreateDefault();
+        return new TargetRegistry(defaults._targets.Values.Concat(additionalTargets));
     }
 
     public IReadOnlyList<TargetDefinition> GetBuiltInTargets()
@@ -339,7 +217,7 @@ public sealed class TargetRegistry
         return _targets.TryGetValue(id, out target!);
     }
 
-    private static TargetDefinition Create(
+    internal static TargetDefinition Create(
         string id,
         string label,
         TargetCategory category,
@@ -348,7 +226,8 @@ public sealed class TargetRegistry
         IReadOnlyList<string> executableNames,
         string iconKey,
         IReadOnlyList<string>? probeHosts = null,
-        string? launchUrl = null)
+        string? launchUrl = null,
+        string? userInstallPublisher = null)
     {
         var metadata = new Dictionary<string, string>(
             NeutralMetadata,
@@ -362,6 +241,10 @@ public sealed class TargetRegistry
             ? "https://" + domains.First(domain => !domain.StartsWith("*.", StringComparison.Ordinal))
             : launchUrl.Trim();
         metadata["launchUrl"] = targetLaunchUrl;
+        if (!string.IsNullOrWhiteSpace(userInstallPublisher))
+        {
+            metadata[UserInstallPublisherMetadataKey] = userInstallPublisher.Trim();
+        }
 
         return new TargetDefinition(
             id,
