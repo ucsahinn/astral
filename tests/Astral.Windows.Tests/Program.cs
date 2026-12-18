@@ -278,7 +278,7 @@ static void VerifyUnsignedReleaseTrustDiagnosticIsHonest()
 static void VerifyScopedProxyFallbackMessageStaysTurkish()
 {
     var registry = TargetRegistry.CreateDefault();
-    Assert(registry.TryGet(TargetIds.Wattpad, out var target));
+    Assert(registry.TryGet(TargetIds.Pastebin, out var target));
     var method = typeof(MainWindow).GetMethod(
         "ProbeTargetHostsViaScopedProxyAsync",
         BindingFlags.NonPublic | BindingFlags.Static)
@@ -497,32 +497,27 @@ static void RenderMainWindow()
                 "TargetToggle_",
                 StringComparison.Ordinal))
             .ToArray();
-        Assert(targetToggles.Length == 15);
+        Assert(targetToggles.Length == 10);
         var targetRows = FindVisualChildren<UniformGrid>(window)
             .Where(grid => grid.Name is "TargetCardsTopPanel" or "TargetCardsBottomPanel")
             .ToDictionary(grid => grid.Name, grid => grid);
-        Assert(targetRows["TargetCardsTopPanel"].Children.Count == 8);
-        Assert(targetRows["TargetCardsBottomPanel"].Children.Count == 7);
+        Assert(targetRows["TargetCardsTopPanel"].Children.Count == 10);
+        Assert(targetRows["TargetCardsBottomPanel"].Children.Count == 0);
         var targetNames = targetToggles
             .Select(AutomationProperties.GetName)
             .ToArray();
         var expectedTargets = new[]
                  {
                      "Discord hedefi",
-                     "Wattpad hedefi",
                      "Bigo Live hedefi",
                      "Azar hedefi",
-                     "Tango hedefi",
                      "LiVU hedefi",
-                     "IMVU hedefi",
-                     "Blogspot hedefi",
                      "Radio Garden hedefi",
-                     "DW hedefi",
-                     "VOA hedefi",
-                     "Ekşi Sözlük hedefi",
-                     "Grok hedefi",
-                     "Imgur hedefi",
-                     "Pastebin hedefi"
+                     "Pastebin hedefi",
+                     "Wattpad hedefi",
+                     "Roblox hedefi",
+                     "Pixiv hedefi",
+                     "4chan hedefi"
                  };
         foreach (var expectedTarget in expectedTargets)
         {
@@ -531,20 +526,15 @@ static void RenderMainWindow()
         foreach (var iconKey in new[]
                  {
                      "discord",
-                     "wattpad",
                      "bigo-live",
                      "azar",
-                     "tango",
                      "livu",
-                     "imvu",
-                     "blogspot",
                      "radio-garden",
-                     "deutsche-welle",
-                     "voice-of-america",
-                     "eksi-sozluk",
-                     "grok",
-                     "imgur",
-                     "pastebin"
+                     "pastebin",
+                     "wattpad",
+                     "roblox",
+                     "pixiv",
+                     "4chan"
                  })
         {
             Assert(MainWindow.TryLoadTargetIconForTesting(iconKey));
@@ -557,17 +547,15 @@ static void RenderMainWindow()
             "function FindProxyForURL(url, host) { return \"DIRECT\"; }",
             out _));
         var registry = TargetRegistry.CreateDefault();
-        Assert(registry.TryGet("blogspot", out var blogspotTarget));
+        Assert(registry.TryGet("radio-garden", out var radioGardenTarget));
         Assert(MainWindow.TryGetTargetLaunchUriForTesting(
-            blogspotTarget,
-            out var blogspotLaunchUri));
-        Assert(blogspotLaunchUri.AbsoluteUri == "https://www.blogger.com/");
-        Assert(blogspotTarget.Domains.Any(domain => domain.Matches(blogspotLaunchUri.Host)));
-        var blogspotHosts = MainWindow.GetTargetTestHostsForTesting(blogspotTarget);
-        Assert(blogspotHosts.Contains("blogspot.com", StringComparer.OrdinalIgnoreCase));
-        Assert(blogspotHosts.Contains("blogger.com", StringComparer.OrdinalIgnoreCase));
-        Assert(blogspotHosts.Contains("www.blogger.com", StringComparer.OrdinalIgnoreCase));
-        Assert(!blogspotHosts.Contains("*.blogspot.com", StringComparer.OrdinalIgnoreCase));
+            radioGardenTarget,
+            out var radioGardenLaunchUri));
+        Assert(radioGardenLaunchUri.AbsoluteUri == "https://radio.garden/");
+        Assert(radioGardenTarget.Domains.Any(domain => domain.Matches(radioGardenLaunchUri.Host)));
+        var radioGardenHosts = MainWindow.GetTargetTestHostsForTesting(radioGardenTarget);
+        Assert(radioGardenHosts.Contains("radio.garden", StringComparer.OrdinalIgnoreCase));
+        Assert(radioGardenHosts.Contains("www.radio.garden", StringComparer.OrdinalIgnoreCase));
         Assert(registry.TryGet("discord", out var discordTarget));
         Assert(MainWindow.TryGetTargetLaunchUriForTesting(
             discordTarget,
@@ -616,9 +604,8 @@ static void RenderMainWindow()
         Assert(registry.TryGet("livu", out var livuTarget));
         Assert(!MainWindow.GetTargetTestHostsForTesting(livuTarget)
             .Contains("api.livu.me", StringComparer.OrdinalIgnoreCase));
-        Assert(registry.TryGet("tango", out var tangoTarget));
-        Assert(!MainWindow.GetTargetTestHostsForTesting(tangoTarget)
-            .Contains("api.tango.me", StringComparer.OrdinalIgnoreCase));
+        Assert(!MainWindow.GetTargetTestHostsForTesting(azarTarget)
+            .Contains("api.azarlive.com", StringComparer.OrdinalIgnoreCase));
 
         var visibleTargetCardTexts = targetToggles
             .SelectMany(toggle => FindVisualChildren<TextBlock>(toggle))
@@ -628,20 +615,15 @@ static void RenderMainWindow()
         foreach (var expectedTarget in new[]
                  {
                      "Discord",
-                     "Wattpad",
                      "Bigo Live",
                      "Azar",
-                     "Tango",
                      "LiVU",
-                     "IMVU",
-                     "Blogspot",
                      "Radio Garden",
-                     "DW",
-                     "VOA",
-                     "Ekşi Sözlük",
-                     "Grok",
-                     "Imgur",
-                     "Pastebin"
+                     "Pastebin",
+                     "Wattpad",
+                     "Roblox",
+                     "Pixiv",
+                     "4chan"
                  })
         {
             Assert(visibleTargetCardTexts.Contains(expectedTarget));
@@ -663,9 +645,9 @@ static void RenderMainWindow()
         Assert(targetToggles.Any(toggle =>
             toggle.Name == "TargetToggle_discord"
             && toggle.IsChecked == true));
-        Assert(!targetToggles.Any(toggle =>
+        Assert(targetToggles.Any(toggle =>
             toggle.Name == "TargetToggle_roblox"));
-        Assert(targetToggles.Any(toggle => toggle.Name == "TargetToggle_wattpad"));
+        Assert(targetToggles.Any(toggle => toggle.Name == "TargetToggle_pastebin"));
         Assert(targetToggles.All(toggle =>
             !toggle.Name.Contains("custom", StringComparison.OrdinalIgnoreCase)));
         var targetOpenButtons = FindVisualChildren<Button>(window)
@@ -673,24 +655,19 @@ static void RenderMainWindow()
                 "TargetOpen_",
                 StringComparison.Ordinal))
             .ToArray();
-        Assert(targetOpenButtons.Length == 15);
+        Assert(targetOpenButtons.Length == 10);
         foreach (var expectedTarget in new[]
                  {
                      "Discord",
-                     "Wattpad",
                      "Bigo Live",
                      "Azar",
-                     "Tango",
                      "LiVU",
-                     "IMVU",
-                     "Blogspot",
                      "Radio Garden",
-                     "DW",
-                     "VOA",
-                     "Ekşi Sözlük",
-                     "Grok",
-                     "Imgur",
-                     "Pastebin"
+                     "Pastebin",
+                     "Wattpad",
+                     "Roblox",
+                     "Pixiv",
+                     "4chan"
                  })
         {
             var openButton = targetOpenButtons.Single(button =>

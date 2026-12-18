@@ -50,9 +50,8 @@ $targetAppPatterns = @{
     'discord' = @(
         'Discord(?:PTB|Canary|Development)?\.exe'
     )
-    'imvu' = @(
-        'IMVUClient\.exe',
-        'IMVU\.exe'
+    'roblox' = @(
+        'Roblox(?:PlayerBeta|PlayerLauncher|StudioBeta)\.exe'
     )
 }
 $targetProcessNames = @{
@@ -62,24 +61,19 @@ $targetProcessNames = @{
         'DiscordCanary',
         'DiscordDevelopment'
     )
-    'imvu' = @('IMVUClient', 'IMVU')
+    'roblox' = @('RobloxPlayerBeta', 'RobloxPlayerLauncher', 'RobloxStudioBeta')
 }
 $webTargetIds = @(
     'discord',
-    'wattpad',
     'azar',
     'bigo-live',
-    'imvu',
     'livu',
-    'tango',
-    'blogspot',
     'radio-garden',
-    'deutsche-welle',
-    'voice-of-america',
-    'eksi-sozluk',
-    'grok',
-    'imgur',
-    'pastebin'
+    'pastebin',
+    'wattpad',
+    'roblox',
+    'pixiv',
+    '4chan'
 )
 $webTargetIdsForSelection = @(
     Get-AstralSmokeTargetSubset `

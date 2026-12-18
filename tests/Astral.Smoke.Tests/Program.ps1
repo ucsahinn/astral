@@ -19,7 +19,7 @@ function Assert-Equal {
 
 $webTargetIds = @(
     'discord',
-    'wattpad',
+    'pastebin',
     'bigo-live'
 )
 $applicationTargetIds = @(
@@ -28,7 +28,7 @@ $applicationTargetIds = @(
 )
 $selectedTargetIds = @(
     'discord',
-    'wattpad',
+    'pastebin',
     'unknown'
 )
 
@@ -39,13 +39,13 @@ $webSelection = @(
 )
 Assert-Equal `
     -Actual ($webSelection -join ',') `
-    -Expected 'discord,wattpad' `
+    -Expected 'discord,pastebin' `
     -Message 'Smoke web kaniti secili hedef kimliklerini exact korumalidir.'
 Write-Host 'GEÇTİ Smoke web kaniti secili hedef kimliklerini exact korur'
 
 $extraWebProof = Test-AstralSmokeDelimitedTargetSetEquals `
-    -Actual 'discord,wattpad,bigo-live' `
-    -Expected @('discord', 'wattpad')
+    -Actual 'discord,pastebin,bigo-live' `
+    -Expected @('discord', 'pastebin')
 Assert-Equal `
     -Actual $extraWebProof `
     -Expected $false `
@@ -92,7 +92,7 @@ $settings = [pscustomobject]@{
 
 $prepared = Set-AstralSmokeSettingsForRun `
     -Settings $settings `
-    -SelectedTargetIds @('wattpad')
+    -SelectedTargetIds @('pastebin')
 
 Assert-Equal `
     -Actual $prepared.RunInBackgroundOnClose `
@@ -104,7 +104,7 @@ Assert-Equal `
     -Message 'Smoke kullanicinin debug tanilama tercihini korumalidir.'
 Assert-Equal `
     -Actual ($prepared.TargetSelection.SelectedTargetIds -join ',') `
-    -Expected 'wattpad' `
+    -Expected 'pastebin' `
     -Message 'Smoke gecici hedef secimini exact yazmalidir.'
 Assert-Equal `
     -Actual $prepared.StartWithWindows `
@@ -243,12 +243,12 @@ Assert-Equal `
         -ExpectedDomains @('discord.com', 'discord.gg')) `
     -Expected $true `
     -Message 'Smoke hosts kilidi geri yuklenen hedeflerin exact setini kabul etmelidir.'
-$staleWattpadHostsLock = $discordHostsLock.Replace(
+$stalePastebinHostsLock = $discordHostsLock.Replace(
     '# END Astral hedef kilidi',
-    "0.0.0.0 wattpad.com`n::1 wattpad.com`n# END Astral hedef kilidi")
+    "0.0.0.0 pastebin.com`n::1 pastebin.com`n# END Astral hedef kilidi")
 Assert-Equal `
     -Actual (Test-AstralSmokeHostsLockContent `
-        -Content $staleWattpadHostsLock `
+        -Content $stalePastebinHostsLock `
         -ExpectedDomains @('discord.com', 'discord.gg')) `
     -Expected $false `
     -Message 'Smoke hosts kilidi gecici hedeften kalan ekstra domaini reddetmelidir.'
@@ -264,12 +264,12 @@ Assert-Equal `
     -Actual ($discordLockDomains -contains 'media.discordapp.net') `
     -Expected $true `
     -Message 'Smoke Discord kilidi son routing domainlerini eksik birakmamalidir.'
-$wattpadLockDomains = @(Get-AstralSmokeExpectedLockDomains `
-    -SelectedTargetIds @('wattpad'))
+$pastebinLockDomains = @(Get-AstralSmokeExpectedLockDomains `
+    -SelectedTargetIds @('pastebin'))
 Assert-Equal `
-    -Actual ($wattpadLockDomains -join ',') `
-    -Expected 'wattpad.com,www.wattpad.com,api.wattpad.com,img.wattpad.com,static.wattpad.com' `
-    -Message 'Smoke Wattpad kilidi TargetRegistry tam domain setini kullanmalidir.'
+    -Actual ($pastebinLockDomains -join ',') `
+    -Expected 'pastebin.com,www.pastebin.com,pastebin.pl,www.pastebin.pl' `
+    -Message 'Smoke Pastebin kilidi TargetRegistry tam domain setini kullanmalidir.'
 Write-Host 'GEÇTİ Smoke kilit kataloğu TargetRegistry tam domain setlerini kullanır'
 
 $settingsWithDiscord = [Text.UTF8Encoding]::new($false).GetBytes(

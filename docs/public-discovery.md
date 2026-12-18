@@ -12,7 +12,7 @@ Astral, Windows'ta yalnız seçilen uygulama veya web hedeflerini dar kapsamlı 
 
 ## Tek Cümlelik Özet
 
-Astral, Discord, Wattpad, Blogspot, medya/haber/araç presetleri ve diğer hazır hedefleri ana ekrandan seçerek dar kapsamlı bağlantı planı oluşturmaya yardımcı olan portable Windows uygulamasıdır.
+Astral, Discord, Bigo Live, Azar, LiVU, Radio Garden ve Pastebin hedeflerini ana ekrandan seçerek dar kapsamlı bağlantı planı oluşturmaya yardımcı olan portable Windows uygulamasıdır.
 
 ## Özellik Mesajları
 

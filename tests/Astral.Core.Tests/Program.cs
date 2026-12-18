@@ -426,44 +426,37 @@ static Task TargetRegistryDefinesBuiltInPresetsAsync()
     var registry = TargetRegistry.CreateDefault();
     var targets = registry.GetBuiltInTargets().ToArray();
 
-    Assert(targets.Length == 15);
+    Assert(targets.Length == 10);
     Assert(targets.Select(target => target.Id).SequenceEqual(
         [
             TargetIds.Discord,
-            TargetIds.Wattpad,
             TargetIds.Azar,
             TargetIds.BigoLive,
-            TargetIds.IMVU,
             TargetIds.LiVU,
-            TargetIds.Tango,
-            TargetIds.Blogspot,
             TargetIds.RadioGarden,
-            TargetIds.DeutscheWelle,
-            TargetIds.VoiceOfAmerica,
-            TargetIds.EksiSozluk,
-            TargetIds.Grok,
-            TargetIds.Imgur,
-            TargetIds.Pastebin
+            TargetIds.Pastebin,
+            TargetIds.Wattpad,
+            TargetIds.Roblox,
+            TargetIds.Pixiv,
+            TargetIds.FourChan
         ]));
     Assert(registry.TryGet(TargetIds.Discord, out var discord));
+    Assert(registry.TryGet(TargetIds.Roblox, out var roblox));
+    Assert(roblox.ScopeKind == TargetScopeKind.ApplicationAndWeb);
+    Assert(roblox.ExecutableHints.Any(hint => hint.FileName == "RobloxPlayerBeta.exe"));
+    Assert(registry.TryGet(TargetIds.Pixiv, out var pixiv));
+    Assert(pixiv.Domains.Any(domain => domain.Value == "i.pximg.net"));
+    Assert(registry.TryGet(TargetIds.FourChan, out var fourChan));
+    Assert(fourChan.Domains.Any(domain => domain.Value == "i.4cdn.org"));
     Assert(discord.Label == "Discord");
     Assert(discord.ScopeKind == TargetScopeKind.ApplicationAndWeb);
     Assert(discord.Domains.Any(domain => domain.Value == "discord.com"));
     Assert(discord.ExecutableHints.Any(hint =>
         hint.FileName.Equals("Discord.exe", StringComparison.OrdinalIgnoreCase)));
 
-    Assert(registry.TryGet(TargetIds.Wattpad, out var wattpad));
-    Assert(wattpad.ScopeKind == TargetScopeKind.Web);
-    Assert(wattpad.ExecutableHints.Count == 0);
-    Assert(wattpad.Domains.Any(domain => domain.Value == "api.wattpad.com"));
-
     Assert(registry.TryGet(TargetIds.Azar, out var azar));
     Assert(azar.ScopeKind == TargetScopeKind.Web);
     Assert(azar.ExecutableHints.Count == 0);
-
-    Assert(registry.TryGet(TargetIds.Tango, out var tango));
-    Assert(tango.ScopeKind == TargetScopeKind.Web);
-    Assert(tango.ExecutableHints.Count == 0);
 
     Assert(registry.TryGet(TargetIds.LiVU, out var livu));
     Assert(livu.ScopeKind == TargetScopeKind.Web);
@@ -472,16 +465,6 @@ static Task TargetRegistryDefinesBuiltInPresetsAsync()
     Assert(livu.Domains.Any(domain => domain.Value == "www.livuapp.com"));
     Assert(livu.Metadata["launchUrl"] == "https://livuapp.com");
 
-    Assert(registry.TryGet(TargetIds.Blogspot, out var blogspot));
-    Assert(blogspot.Domains.Any(domain => domain.Value == "blogspot.com"));
-    Assert(blogspot.Domains.Any(domain => domain.Value == "blogger.com"));
-
-    Assert(registry.TryGet(TargetIds.IMVU, out var imvu));
-    Assert(imvu.ScopeKind == TargetScopeKind.ApplicationAndWeb);
-    Assert(imvu.ExecutableHints.Any(hint =>
-        hint.FileName.Equals("IMVUClient.exe", StringComparison.OrdinalIgnoreCase)));
-    Assert(imvu.Domains.Any(domain => domain.Value == "secure.imvu.com"));
-
     Assert(registry.TryGet(TargetIds.BigoLive, out var bigoLive));
     Assert(bigoLive.Domains.Any(domain => domain.Value == "www.bigo.tv"));
 
@@ -489,23 +472,17 @@ static Task TargetRegistryDefinesBuiltInPresetsAsync()
     Assert(radioGarden.ScopeKind == TargetScopeKind.Web);
     Assert(radioGarden.Domains.Any(domain => domain.Value == "radio.garden"));
 
-    Assert(registry.TryGet(TargetIds.DeutscheWelle, out var deutscheWelle));
-    Assert(deutscheWelle.Domains.Any(domain => domain.Value == "dw.com"));
-
-    Assert(registry.TryGet(TargetIds.VoiceOfAmerica, out var voiceOfAmerica));
-    Assert(voiceOfAmerica.Domains.Any(domain => domain.Value == "voanews.com"));
-
-    Assert(registry.TryGet(TargetIds.EksiSozluk, out var eksiSozluk));
-    Assert(eksiSozluk.Domains.Any(domain => domain.Value == "eksisozluk.com"));
-
-    Assert(registry.TryGet(TargetIds.Grok, out var grok));
-    Assert(grok.Domains.Any(domain => domain.Value == "grok.com"));
-
-    Assert(registry.TryGet(TargetIds.Imgur, out var imgur));
-    Assert(imgur.Domains.Any(domain => domain.Value == "imgur.com"));
-
     Assert(registry.TryGet(TargetIds.Pastebin, out var pastebin));
     Assert(pastebin.Domains.Any(domain => domain.Value == "pastebin.com"));
+
+    foreach (var removedTargetId in new[]
+    {
+        "tango", "imvu", "blogspot", "deutsche-welle",
+        "voice-of-america", "eksi-sozluk", "grok", "imgur"
+    })
+    {
+        Assert(!registry.TryGet(removedTargetId, out _));
+    }
 
     Assert(targets.All(target =>
         target.Metadata.TryGetValue("launchUrl", out var launchUrl)
@@ -555,12 +532,12 @@ static async Task TargetSelectionStoreDefaultsAndMigratesLegacyBrowserAsync()
         Assert(reloaded.GetTargetSelection().SelectedTargetIds.SequenceEqual([TargetIds.Discord]));
 
         var updated = new TargetSelection(
-            [TargetIds.Discord, TargetIds.Wattpad, TargetIds.Blogspot]);
+            [TargetIds.Discord, TargetIds.Pastebin, TargetIds.RadioGarden]);
         reloaded.SetTargetSelection(updated);
 
         var saved = new AppSettingsStore(paths).GetTargetSelection();
         Assert(saved.SelectedTargetIds.SequenceEqual(
-            [TargetIds.Discord, TargetIds.Wattpad, TargetIds.Blogspot]));
+            [TargetIds.Discord, TargetIds.Pastebin, TargetIds.RadioGarden]));
 
         await File.WriteAllTextAsync(paths.SettingsFile, """
             {
@@ -571,7 +548,7 @@ static async Task TargetSelectionStoreDefaultsAndMigratesLegacyBrowserAsync()
                 "SelectedTargetIds": [
                   "discord",
                   "custom-domain",
-                  "wattpad",
+                  "pastebin",
                   "custom-executable",
                   "not-supported"
                 ],
@@ -586,7 +563,7 @@ static async Task TargetSelectionStoreDefaultsAndMigratesLegacyBrowserAsync()
             """);
         var migratedLegacyCustom = new AppSettingsStore(paths).GetTargetSelection();
         Assert(migratedLegacyCustom.SelectedTargetIds.SequenceEqual(
-            [TargetIds.Discord, TargetIds.Wattpad]));
+            [TargetIds.Discord, TargetIds.Pastebin]));
 
         await File.WriteAllTextAsync(paths.SettingsFile, """
             {
@@ -597,13 +574,13 @@ static async Task TargetSelectionStoreDefaultsAndMigratesLegacyBrowserAsync()
               "targetSelectionPreferenceVersion": 2,
               "targetSelection": {
                 "selectedTargetIds": [
-                  "wattpad"
+                  "pastebin"
                 ]
               }
             }
             """);
         var camelCaseSelection = new AppSettingsStore(paths).GetTargetSelection();
-        Assert(camelCaseSelection.SelectedTargetIds.SequenceEqual([TargetIds.Wattpad]));
+        Assert(camelCaseSelection.SelectedTargetIds.SequenceEqual([TargetIds.Pastebin]));
     }
     finally
     {
@@ -626,12 +603,12 @@ static Task TargetScopeResolverUsesWebProxyForWebTargetsAsync()
             "discord");
 
         var resolver = new TargetScopeResolver(
-            TargetRegistry.CreateDefault(),
+            TestTargets.Registry(),
             new DiscordAppScope(root, root, root),
             webProxyPath);
 
         var plan = resolver.Resolve(new TargetSelection(
-            [TargetIds.Discord, TargetIds.Wattpad, TargetIds.Blogspot]));
+            [TargetIds.Discord, TestTargetIds.Wattpad, TestTargetIds.Blogspot]));
 
         Assert(plan.AllowedApplications.Any(app =>
             app.Equals("Discord.exe", StringComparison.OrdinalIgnoreCase)));
@@ -643,7 +620,7 @@ static Task TargetScopeResolverUsesWebProxyForWebTargetsAsync()
         Assert(plan.AllowedApplications.All(app => !RoutingPlan.IsBrowserExecutable(app)));
 
         var wattpadOnly = resolver.Resolve(new TargetSelection(
-            [TargetIds.Wattpad]));
+            [TestTargetIds.Wattpad]));
         Assert(wattpadOnly.AllowedApplications.SequenceEqual([webProxyPath]));
         Assert(wattpadOnly.AllowedApplications.All(app => !RoutingPlan.IsBrowserExecutable(app)));
     }
@@ -668,7 +645,7 @@ static Task TargetScopeResolverCoversEveryPresetWithoutBrowsersAsync()
         Directory.CreateDirectory(discordAppDirectory);
         File.WriteAllText(Path.Combine(discordAppDirectory, "Discord.exe"), "discord");
 
-        var registry = TargetRegistry.CreateDefault();
+        var registry = TestTargets.Registry();
         var targets = registry.GetBuiltInTargets();
         var resolvedTargetPaths = new Dictionary<string, IReadOnlyList<string>>(
             StringComparer.OrdinalIgnoreCase);
@@ -779,7 +756,7 @@ static Task TargetRegistryKeepsRouteOnlyDomainsOutOfProbeHostsAsync()
 
     try
     {
-        var registry = TargetRegistry.CreateDefault();
+        var registry = TestTargets.Registry();
         var resolver = new TargetScopeResolver(
             registry,
             new DiscordAppScope(root, root, root),
@@ -793,7 +770,6 @@ static Task TargetRegistryKeepsRouteOnlyDomainsOutOfProbeHostsAsync()
         Assert(routeRules.Contains("discordapp.net"));
         Assert(routeRules.Contains("api.azarlive.io"));
         Assert(routeRules.Contains("api.livu.me"));
-        Assert(routeRules.Contains("api.tango.me"));
 
         Assert(registry.TryGet(TargetIds.Discord, out var discord));
         var discordProbes = GetProbeHosts(discord);
@@ -812,7 +788,7 @@ static Task TargetRegistryKeepsRouteOnlyDomainsOutOfProbeHostsAsync()
         Assert(livuProbes.Contains("livu.me"));
         Assert(!livuProbes.Contains("api.livu.me"));
 
-        Assert(registry.TryGet(TargetIds.Tango, out var tango));
+        Assert(registry.TryGet(TestTargetIds.Tango, out var tango));
         var tangoProbes = GetProbeHosts(tango);
         Assert(tangoProbes.Contains("tango.me"));
         Assert(!tangoProbes.Contains("api.tango.me"));
@@ -849,7 +825,7 @@ static async Task TargetApplicationProofProviderVerifiesOwnedIpv4ConnectionAsync
                 {
                     ["imvu.com"] = [targetAddress]
                 }));
-        var plan = CreateTargetRoutingPlan(root, TargetIds.IMVU) with
+        var plan = CreateTargetRoutingPlan(root, TestTargetIds.IMVU) with
         {
             AllowedApplications = [trustedExecutable]
         };
@@ -858,7 +834,7 @@ static async Task TargetApplicationProofProviderVerifiesOwnedIpv4ConnectionAsync
 
         Assert(proof.Required);
         Assert(proof.IsVerified);
-        Assert(proof.VerifiedTargetIds.SequenceEqual([TargetIds.IMVU]));
+        Assert(proof.VerifiedTargetIds.SequenceEqual([TestTargetIds.IMVU]));
         Assert(proof.MissingTargetIds.Count == 0);
     }
     finally
@@ -891,7 +867,7 @@ static async Task TargetApplicationProofProviderVerifiesOwnedIpv6ConnectionAsync
                 {
                     ["imvu.com"] = [targetAddress]
                 }));
-        var plan = CreateTargetRoutingPlan(root, TargetIds.IMVU) with
+        var plan = CreateTargetRoutingPlan(root, TestTargetIds.IMVU) with
         {
             AllowedApplications = [trustedExecutable]
         };
@@ -900,7 +876,7 @@ static async Task TargetApplicationProofProviderVerifiesOwnedIpv6ConnectionAsync
 
         Assert(proof.Required);
         Assert(proof.IsVerified);
-        Assert(proof.VerifiedTargetIds.SequenceEqual([TargetIds.IMVU]));
+        Assert(proof.VerifiedTargetIds.SequenceEqual([TestTargetIds.IMVU]));
         Assert(proof.MissingTargetIds.Count == 0);
     }
     finally
@@ -934,7 +910,7 @@ static async Task TargetApplicationProofProviderRequiresOwnedTargetConnectionAsy
                 {
                     ["imvu.com"] = [targetAddress]
                 }));
-        var plan = CreateTargetRoutingPlan(root, TargetIds.IMVU) with
+        var plan = CreateTargetRoutingPlan(root, TestTargetIds.IMVU) with
         {
             AllowedApplications = [trustedExecutable]
         };
@@ -944,7 +920,7 @@ static async Task TargetApplicationProofProviderRequiresOwnedTargetConnectionAsy
         Assert(proof.Required);
         Assert(!proof.IsVerified);
         Assert(proof.VerifiedTargetIds.Count == 0);
-        Assert(proof.MissingTargetIds.SequenceEqual([TargetIds.IMVU]));
+        Assert(proof.MissingTargetIds.SequenceEqual([TestTargetIds.IMVU]));
         Assert(proof.FailureKind == "TargetApplicationProofMissingOwnedConnection");
     }
     finally
@@ -958,10 +934,10 @@ static async Task TargetResolverAndProofProviderShareRootedPathsAsync()
     var root = CreateTemporaryDirectory();
     try
     {
-        var registry = TargetRegistry.CreateDefault();
+        var registry = TestTargets.Registry();
         var webProxyPath = Path.Combine(root, "Astral.WebProxy.exe");
         File.WriteAllText(webProxyPath, "proxy");
-        foreach (var targetId in new[] { TargetIds.IMVU })
+        foreach (var targetId in new[] { TestTargetIds.IMVU })
         {
             Assert(registry.TryGet(targetId, out var target));
             var executablePath = Path.Combine(
@@ -1029,7 +1005,7 @@ static async Task SmokeLockCatalogMatchesTargetRegistryAsync()
 
     var root = FindRepositoryRoot();
     var helperPath = Path.Combine(root, "scripts", "smoke-live-connect.helpers.ps1");
-    var targetIds = TargetRegistry.CreateDefault()
+    var targetIds = TestTargets.Registry()
         .GetBuiltInTargets()
         .Select(target => target.Id)
         .ToArray();
@@ -1071,7 +1047,7 @@ static async Task SmokeLockCatalogMatchesTargetRegistryAsync()
     }
 
     using var document = JsonDocument.Parse(output);
-    var registry = TargetRegistry.CreateDefault();
+    var registry = TestTargets.Registry();
     foreach (var targetId in targetIds)
     {
         Assert(registry.TryGet(targetId, out var target));
@@ -1113,7 +1089,7 @@ static async Task TargetApplicationProofProviderRejectsSpoofedExecutablePathAsyn
                 {
                     ["imvu.com"] = [targetAddress]
                 }));
-        var plan = CreateTargetRoutingPlan(root, TargetIds.IMVU) with
+        var plan = CreateTargetRoutingPlan(root, TestTargetIds.IMVU) with
         {
             AllowedApplications = [trustedExecutable]
         };
@@ -1121,7 +1097,7 @@ static async Task TargetApplicationProofProviderRejectsSpoofedExecutablePathAsyn
         var proof = await provider.VerifyAsync(plan, CancellationToken.None);
 
         Assert(!proof.IsVerified);
-        Assert(proof.MissingTargetIds.SequenceEqual([TargetIds.IMVU]));
+        Assert(proof.MissingTargetIds.SequenceEqual([TestTargetIds.IMVU]));
     }
     finally
     {
@@ -1153,12 +1129,12 @@ static async Task TargetApplicationProofProviderRejectsBareAllowedExecutableAsyn
                 {
                     ["imvu.com"] = [targetAddress]
                 }));
-        var plan = CreateTargetRoutingPlan(root, TargetIds.IMVU);
+        var plan = CreateTargetRoutingPlan(root, TestTargetIds.IMVU);
 
         var proof = await provider.VerifyAsync(plan, CancellationToken.None);
 
         Assert(!proof.IsVerified);
-        Assert(proof.MissingTargetIds.SequenceEqual([TargetIds.IMVU]));
+        Assert(proof.MissingTargetIds.SequenceEqual([TestTargetIds.IMVU]));
         Assert(proof.Diagnostic?.Contains(
             "no-rooted-allowed-executable",
             StringComparison.Ordinal) == true);
@@ -1190,7 +1166,7 @@ static async Task TargetApplicationProofProviderRejectsUnreadableExecutablePathA
                 {
                     ["imvu.com"] = [targetAddress]
                 }));
-        var plan = CreateTargetRoutingPlan(root, TargetIds.IMVU) with
+        var plan = CreateTargetRoutingPlan(root, TestTargetIds.IMVU) with
         {
             AllowedApplications = [trustedExecutable]
         };
@@ -1198,7 +1174,7 @@ static async Task TargetApplicationProofProviderRejectsUnreadableExecutablePathA
         var proof = await provider.VerifyAsync(plan, CancellationToken.None);
 
         Assert(!proof.IsVerified);
-        Assert(proof.MissingTargetIds.SequenceEqual([TargetIds.IMVU]));
+        Assert(proof.MissingTargetIds.SequenceEqual([TestTargetIds.IMVU]));
     }
     finally
     {
@@ -1230,7 +1206,7 @@ static async Task TargetApplicationProofProviderRejectsUnverifiedRemotePortAsync
                 {
                     ["imvu.com"] = [targetAddress]
                 }));
-        var plan = CreateTargetRoutingPlan(root, TargetIds.IMVU) with
+        var plan = CreateTargetRoutingPlan(root, TestTargetIds.IMVU) with
         {
             AllowedApplications = [trustedExecutable]
         };
@@ -1238,7 +1214,7 @@ static async Task TargetApplicationProofProviderRejectsUnverifiedRemotePortAsync
         var proof = await provider.VerifyAsync(plan, CancellationToken.None);
 
         Assert(!proof.IsVerified);
-        Assert(proof.MissingTargetIds.SequenceEqual([TargetIds.IMVU]));
+        Assert(proof.MissingTargetIds.SequenceEqual([TestTargetIds.IMVU]));
     }
     finally
     {
@@ -1305,13 +1281,13 @@ static Task TargetScopeResolverIgnoresLegacyCustomTargetsAsync()
     try
     {
         var resolver = new TargetScopeResolver(
-            TargetRegistry.CreateDefault(),
+            TestTargets.Registry(),
             new DiscordAppScope(root, root, root),
             webProxyPath);
         var plan = resolver.Resolve(new TargetSelection(
-            [TargetIds.Wattpad, "custom-domain", "custom-executable"]));
+            [TestTargetIds.Wattpad, "custom-domain", "custom-executable"]));
 
-        Assert(plan.SelectedTargets.Single().Id == TargetIds.Wattpad);
+        Assert(plan.SelectedTargets.Single().Id == TestTargetIds.Wattpad);
         Assert(plan.AllowedApplications.SequenceEqual([webProxyPath]));
         Assert(!plan.AllowedApplications.Contains(validExe, StringComparer.OrdinalIgnoreCase));
         Assert(plan.ProxyRules.Any(rule => rule.Pattern == "wattpad.com"));
@@ -1584,13 +1560,13 @@ static async Task ScopedWebProxyProofRequiresEverySelectedWebTargetAsync()
         preferredProxyPort: ReserveTcpPort());
     File.WriteAllText(webProxyExecutable, "proxy");
 
-    var registry = TargetRegistry.CreateDefault();
+    var registry = TestTargets.Registry();
     var resolver = new TargetScopeResolver(
         registry,
         new DiscordAppScope(root, root, root),
         webProxyExecutable);
     var plan = resolver.Resolve(new TargetSelection(
-        [TargetIds.Wattpad, TargetIds.Blogspot]));
+        [TestTargetIds.Wattpad, TestTargetIds.Blogspot]));
 
     try
     {
@@ -1645,7 +1621,7 @@ static async Task ScopedWebProxyProofRejectsConnectOnlyFalsePositiveAsync()
     File.WriteAllText(webProxyExecutable, "proxy");
 
     var resolver = new TargetScopeResolver(
-        TargetRegistry.CreateDefault(),
+        TestTargets.Registry(),
         new DiscordAppScope(root, root, root),
         webProxyExecutable);
     var plan = resolver.Resolve(new TargetSelection([TargetIds.Discord]));
@@ -1703,11 +1679,11 @@ static async Task ScopedWebProxyProofWritesVerifiedTargetIdsAsync()
     File.WriteAllText(webProxyExecutable, "proxy");
 
     var resolver = new TargetScopeResolver(
-        TargetRegistry.CreateDefault(),
+        TestTargets.Registry(),
         new DiscordAppScope(root, root, root),
         webProxyExecutable);
     var plan = resolver.Resolve(new TargetSelection(
-        [TargetIds.Wattpad, TargetIds.Blogspot]));
+        [TestTargetIds.Wattpad, TestTargetIds.Blogspot]));
 
     try
     {
@@ -1721,13 +1697,13 @@ static async Task ScopedWebProxyProofWritesVerifiedTargetIdsAsync()
         Assert(proof.IsVerified);
         var modelVerifiedIds = proof.VerifiedTargetIds ?? string.Empty;
         Assert(!string.IsNullOrWhiteSpace(modelVerifiedIds));
-        Assert(modelVerifiedIds.Contains(TargetIds.Wattpad, StringComparison.OrdinalIgnoreCase));
-        Assert(modelVerifiedIds.Contains(TargetIds.Blogspot, StringComparison.OrdinalIgnoreCase));
+        Assert(modelVerifiedIds.Contains(TestTargetIds.Wattpad, StringComparison.OrdinalIgnoreCase));
+        Assert(modelVerifiedIds.Contains(TestTargetIds.Blogspot, StringComparison.OrdinalIgnoreCase));
         Assert(details.TryGetValue("webProxyProof.verifiedTargetIds", out var verifiedIds));
         verifiedIds ??= string.Empty;
         Assert(!string.IsNullOrWhiteSpace(verifiedIds));
-        Assert(verifiedIds.Contains(TargetIds.Wattpad, StringComparison.OrdinalIgnoreCase));
-        Assert(verifiedIds.Contains(TargetIds.Blogspot, StringComparison.OrdinalIgnoreCase));
+        Assert(verifiedIds.Contains(TestTargetIds.Wattpad, StringComparison.OrdinalIgnoreCase));
+        Assert(verifiedIds.Contains(TestTargetIds.Blogspot, StringComparison.OrdinalIgnoreCase));
     }
     finally
     {
@@ -1776,21 +1752,17 @@ static async Task ScopedWebProxyProofRunsDelayedTargetsInParallelAsync()
         preferredProxyPort: ReserveTcpPort());
     File.WriteAllText(webProxyExecutable, "proxy");
 
-    var registry = TargetRegistry.CreateDefault();
+    var registry = TestTargets.Registry();
     var resolver = new TargetScopeResolver(
         registry,
         new DiscordAppScope(root, root, root),
         webProxyExecutable);
     var plan = resolver.Resolve(new TargetSelection(
     [
-        TargetIds.Wattpad,
-        TargetIds.Blogspot,
+        TargetIds.Azar,
+        TargetIds.BigoLive,
+        TargetIds.LiVU,
         TargetIds.RadioGarden,
-        TargetIds.DeutscheWelle,
-        TargetIds.VoiceOfAmerica,
-        TargetIds.EksiSozluk,
-        TargetIds.Grok,
-        TargetIds.Imgur,
         TargetIds.Pastebin
     ]));
 
@@ -1803,8 +1775,8 @@ static async Task ScopedWebProxyProofRunsDelayedTargetsInParallelAsync()
             CancellationToken.None);
 
         Assert(proof.IsVerified);
-        Assert(proof.RequiredTargetCount == 9);
-        Assert(proof.VerifiedTargetCount == 9);
+        Assert(proof.RequiredTargetCount == 5);
+        Assert(proof.VerifiedTargetCount == 5);
         Assert(launcher.MaxActiveConnections >= 2);
     }
     finally
@@ -3953,7 +3925,8 @@ static async Task ControllerLifecycleAsync()
         discordProcessManager: discordManager,
         tunnelReadinessProbe: readinessProbe,
         webProxyService: webProxyService,
-        targetApplicationProofProvider: VerifiedTargetProof(TargetIds.Discord))
+        targetApplicationProofProvider: VerifiedTargetProof(TargetIds.Discord),
+        targetScopeResolver: TestTargets.Resolver(new DiscordAppScope(root, root, root)))
     {
         IncludeBrowserAccess = true
     };
@@ -4042,7 +4015,7 @@ static async Task ControllerUsesTransparentWireSockModeForWebOnlyTargetsAsync()
             ["Wattpad=wattpad.com"],
             18088,
             1,
-            [TargetIds.Wattpad])
+            [TestTargetIds.Wattpad])
     };
     var controller = new DiscordTunnelController(
         paths,
@@ -4061,8 +4034,9 @@ static async Task ControllerUsesTransparentWireSockModeForWebOnlyTargetsAsync()
         new FakeTunnelReadinessProbe(
             TunnelReadinessSnapshot.ProbeUnavailable("adapter not required for transparent web-only scope")),
         tunnelReadinessRetryDelay: TimeSpan.Zero,
-        webProxyService: webProxyService);
-    controller.TrySetTargetSelection(new TargetSelection([TargetIds.Wattpad]));
+        webProxyService: webProxyService,
+        targetScopeResolver: TestTargets.Resolver(new DiscordAppScope(root, root, root)));
+    controller.TrySetTargetSelection(new TargetSelection([TestTargetIds.Wattpad]));
 
     try
     {
@@ -4113,7 +4087,8 @@ static async Task ControllerDisconnectDoesNotReportProtectedWhenAccessLockRestor
         new FakeProcessLauncher(process),
         TimeSpan.Zero,
         accessLock,
-        diagnostics);
+        diagnostics,
+        targetScopeResolver: TestTargets.Resolver(new DiscordAppScope(root, root, root)));
 
     try
     {
@@ -4168,8 +4143,9 @@ static async Task ControllerDisconnectDoesNotReportCleanWhenWebProxyCleanupFails
         TimeSpan.Zero,
         new FakeDiscordAccessLock(),
         diagnostics,
-        webProxyService: webProxy);
-    controller.TrySetTargetSelection(new TargetSelection([TargetIds.Wattpad]));
+        webProxyService: webProxy,
+        targetScopeResolver: TestTargets.Resolver(new DiscordAppScope(root, root, root)));
+    controller.TrySetTargetSelection(new TargetSelection([TestTargetIds.Wattpad]));
 
     try
     {
@@ -4215,8 +4191,9 @@ static async Task ControllerDisconnectDoesNotReportCleanWhenTunnelScopeCleanupFa
         new FakeProcessLauncher(process),
         TimeSpan.Zero,
         accessLock,
-        diagnostics);
-    controller.TrySetTargetSelection(new TargetSelection([TargetIds.Wattpad]));
+        diagnostics,
+        targetScopeResolver: TestTargets.Resolver(new DiscordAppScope(root, root, root)));
+    controller.TrySetTargetSelection(new TargetSelection([TestTargetIds.Wattpad]));
 
     try
     {
@@ -4265,7 +4242,8 @@ static async Task ControllerDoesNotReportConnectedWhenScopedPacMissingAsync()
         new FakeProcessLauncher(process),
         TimeSpan.Zero,
         accessLock,
-        webProxyService: webProxyService)
+        webProxyService: webProxyService,
+        targetScopeResolver: TestTargets.Resolver(new DiscordAppScope(root, root, root)))
     {
         IncludeBrowserAccess = true
     };
@@ -4317,12 +4295,13 @@ static async Task ControllerConnectsWebOnlyTargetWithoutDiscordProcessAsync()
         TimeSpan.Zero,
         accessLock,
         discordProcessManager: discordManager,
-        webProxyService: webProxyService);
+        webProxyService: webProxyService,
+        targetScopeResolver: TestTargets.Resolver(new DiscordAppScope(root, root, root)));
 
     try
     {
         Assert(controller.TrySetTargetSelection(new TargetSelection(
-            [TargetIds.Wattpad])));
+            [TestTargetIds.Wattpad])));
 
         await controller.ConnectAsync();
 
@@ -4368,7 +4347,8 @@ static async Task ControllerDisposeSkipsDisconnectedCleanupAsync()
         new FakeProfileProvisioner(Path.Combine(root, "discord.conf")),
         new FakeProcessLauncher(new FakeManagedProcess()),
         TimeSpan.Zero,
-        accessLock);
+        accessLock,
+        targetScopeResolver: TestTargets.Resolver(new DiscordAppScope(root, root, root)));
 
     try
     {
@@ -4399,7 +4379,8 @@ static async Task ControllerDisposeRefreshesUnconfirmedDisconnectedLockAsync()
         new FakeProfileProvisioner(Path.Combine(root, "discord.conf")),
         new FakeProcessLauncher(new FakeManagedProcess()),
         TimeSpan.Zero,
-        accessLock);
+        accessLock,
+        targetScopeResolver: TestTargets.Resolver(new DiscordAppScope(root, root, root)));
 
     try
     {
@@ -4430,7 +4411,8 @@ static async Task ControllerDisposeCleansActiveConnectionAsync()
         new FakeProfileProvisioner(Path.Combine(root, "discord.conf")),
         new FakeProcessLauncher(process),
         TimeSpan.Zero,
-        accessLock);
+        accessLock,
+        targetScopeResolver: TestTargets.Resolver(new DiscordAppScope(root, root, root)));
 
     try
     {
@@ -4469,7 +4451,8 @@ static async Task ControllerDisposeFailsClosedWhenAccessLockTimesOutAsync()
         new FakeProcessLauncher(process),
         TimeSpan.Zero,
         accessLock,
-        diagnostics);
+        diagnostics,
+        targetScopeResolver: TestTargets.Resolver(new DiscordAppScope(root, root, root)));
 
     try
     {
@@ -4512,7 +4495,8 @@ static async Task ControllerDisposeFailsClosedWhenWebProxyCleanupFailsAsync()
         new FakeProcessLauncher(process),
         TimeSpan.Zero,
         accessLock,
-        webProxyService: webProxy);
+        webProxyService: webProxy,
+        targetScopeResolver: TestTargets.Resolver(new DiscordAppScope(root, root, root)));
 
     try
     {
@@ -4549,7 +4533,8 @@ static async Task ControllerDisposeFailsClosedWhenTunnelCleanupFailsAsync()
         new FakeProcessLauncher(process),
         TimeSpan.Zero,
         accessLock,
-        webProxyService: webProxy);
+        webProxyService: webProxy,
+        targetScopeResolver: TestTargets.Resolver(new DiscordAppScope(root, root, root)));
 
     try
     {
@@ -4590,7 +4575,8 @@ static async Task ControllerKeepsWireSockMarkerWhenExitIsUnconfirmedAsync()
         new FakeProcessLauncher(process),
         TimeSpan.Zero,
         accessLock,
-        diagnostics);
+        diagnostics,
+        targetScopeResolver: TestTargets.Resolver(new DiscordAppScope(root, root, root)));
 
     try
     {
@@ -4628,7 +4614,8 @@ static async Task ControllerDeletesMismatchedWireSockMarkerAsync()
         new FakeProcessLauncher(new FakeManagedProcess()),
         TimeSpan.Zero,
         accessLock,
-        new AstralDiagnostics(paths, TimeSpan.Zero));
+        new AstralDiagnostics(paths, TimeSpan.Zero),
+        targetScopeResolver: TestTargets.Resolver(new DiscordAppScope(root, root, root)));
 
     try
     {
@@ -4683,7 +4670,8 @@ static async Task ControllerDoesNotCloseTargetProcessesOnDisconnectAsync()
         accessLock,
         diagnostics,
         targetProcessManager,
-        targetApplicationProofProvider: VerifiedTargetProof(TargetIds.Discord));
+        targetApplicationProofProvider: VerifiedTargetProof(TargetIds.Discord),
+        targetScopeResolver: TestTargets.Resolver(new DiscordAppScope(root, root, root)));
 
     try
     {
@@ -4738,7 +4726,8 @@ static async Task ControllerConnectsDefaultScopeWithoutLaunchingClosedTargetProc
         targetProcessManager,
         new FakeTunnelReadinessProbe(TunnelReadinessSnapshot.Ready("Up", 128, 256)),
         tunnelReadinessRetryDelay: TimeSpan.Zero,
-        targetApplicationProofProvider: VerifiedTargetProof(TargetIds.Discord));
+        targetApplicationProofProvider: VerifiedTargetProof(TargetIds.Discord),
+        targetScopeResolver: TestTargets.Resolver(new DiscordAppScope(root, root, root)));
 
     try
     {
@@ -4824,7 +4813,8 @@ static async Task ControllerRefreshesRunningDiscordBeforeWireSockReadinessAsync(
         targetProcessManager,
         readinessProbe,
         tunnelReadinessRetryDelay: TimeSpan.Zero,
-        targetApplicationProofProvider: VerifiedTargetProof(TargetIds.Discord));
+        targetApplicationProofProvider: VerifiedTargetProof(TargetIds.Discord),
+        targetScopeResolver: TestTargets.Resolver(new DiscordAppScope(root, root, root)));
 
     try
     {
@@ -4881,7 +4871,8 @@ static async Task ControllerRequiresManualActionWhenRunningDiscordRefreshFailsAs
         targetProcessManager,
         new FakeTunnelReadinessProbe(TunnelReadinessSnapshot.Ready("Up", 128, 256)),
         tunnelReadinessRetryDelay: TimeSpan.Zero,
-        targetApplicationProofProvider: VerifiedTargetProof(TargetIds.Discord));
+        targetApplicationProofProvider: VerifiedTargetProof(TargetIds.Discord),
+        targetScopeResolver: TestTargets.Resolver(new DiscordAppScope(root, root, root)));
 
     try
     {
@@ -4910,7 +4901,7 @@ static async Task ControllerRequiresManualActionWhenRunningDiscordRefreshFailsAs
 
 static async Task ControllerConnectsEveryBuiltInPresetWithoutLaunchingTargetsAsync()
 {
-    var registry = TargetRegistry.CreateDefault();
+    var registry = TestTargets.Registry();
     foreach (var target in registry.GetBuiltInTargets())
     {
         var root = CreateTemporaryDirectory();
@@ -5001,7 +4992,8 @@ static async Task ControllerLocksTargetScopeWhileConnectedAsync()
         TimeSpan.Zero,
         accessLock,
         discordProcessManager: targetProcessManager,
-        targetApplicationProofProvider: VerifiedTargetProof(TargetIds.Discord));
+        targetApplicationProofProvider: VerifiedTargetProof(TargetIds.Discord),
+        targetScopeResolver: TestTargets.Resolver(new DiscordAppScope(root, root, root)));
 
     try
     {
@@ -5016,13 +5008,13 @@ static async Task ControllerLocksTargetScopeWhileConnectedAsync()
         Assert(profileProvisioner.LastAllowedApplications.All(app =>
             !app.Equals("chrome.exe", StringComparison.OrdinalIgnoreCase)));
         Assert(!controller.TrySetTargetSelection(new TargetSelection(
-            [TargetIds.Wattpad])));
+            [TestTargetIds.Wattpad])));
         Assert(controller.TargetSelection.SelectedTargetIds.SequenceEqual([TargetIds.Discord]));
 
         await controller.DisconnectAsync();
         Assert(controller.Snapshot.State == TunnelState.Disconnected);
         Assert(controller.TrySetTargetSelection(new TargetSelection(
-            [TargetIds.Wattpad])));
+            [TestTargetIds.Wattpad])));
         Assert(controller.IncludeBrowserAccess);
     }
     finally
@@ -5111,7 +5103,8 @@ static async Task ControllerAcceptsTrafficProofWithoutWireSockHandshakeLogAsync(
         readinessProbe,
         tunnelReadinessRetryDelay: TimeSpan.Zero,
         webProxyService: webProxy,
-        targetApplicationProofProvider: VerifiedTargetProof(TargetIds.Discord));
+        targetApplicationProofProvider: VerifiedTargetProof(TargetIds.Discord),
+        targetScopeResolver: TestTargets.Resolver(new DiscordAppScope(root, root, root)));
 
     try
     {
@@ -5186,7 +5179,8 @@ static async Task ControllerRejectsScopedWebProxyProofWhenVirtualAdapterBlockedA
         discordManager,
         readinessProbe,
         tunnelReadinessRetryDelay: TimeSpan.Zero,
-        webProxyService: webProxy);
+        webProxyService: webProxy,
+        targetScopeResolver: TestTargets.Resolver(new DiscordAppScope(root, root, root)));
     controller.TrySetTargetSelection(new TargetSelection([TargetIds.Discord]));
 
     try
@@ -5277,8 +5271,9 @@ static async Task ControllerRetriesScopedWebProxyProofAfterTransientFailureAsync
         new FakeDiscordProcessManager(new DiscordProcessSnapshot(0, [], [])),
         readinessProbe,
         tunnelReadinessRetryDelay: TimeSpan.Zero,
-        webProxyService: webProxy);
-    controller.TrySetTargetSelection(new TargetSelection([TargetIds.Wattpad]));
+        webProxyService: webProxy,
+        targetScopeResolver: TestTargets.Resolver(new DiscordAppScope(root, root, root)));
+    controller.TrySetTargetSelection(new TargetSelection([TestTargetIds.Wattpad]));
 
     try
     {
@@ -5349,8 +5344,9 @@ static async Task ControllerRejectsScopedWebProxyProofAfterPermanentFailureAsync
         new FakeDiscordProcessManager(new DiscordProcessSnapshot(0, [], [])),
         readinessProbe,
         tunnelReadinessRetryDelay: TimeSpan.Zero,
-        webProxyService: webProxy);
-    controller.TrySetTargetSelection(new TargetSelection([TargetIds.Wattpad]));
+        webProxyService: webProxy,
+        targetScopeResolver: TestTargets.Resolver(new DiscordAppScope(root, root, root)));
+    controller.TrySetTargetSelection(new TargetSelection([TestTargetIds.Wattpad]));
 
     try
     {
@@ -5411,7 +5407,7 @@ static async Task ControllerReusesCompleteScopedWebProxyProofAfterTunnelReadyAsy
                 ["Wattpad=wattpad.com"],
                 18088,
                 1,
-                [TargetIds.Wattpad])
+                [TestTargetIds.Wattpad])
             : ScopedWebProxyProof.Failed(
                 "wattpad.com",
                 18088,
@@ -5436,8 +5432,9 @@ static async Task ControllerReusesCompleteScopedWebProxyProofAfterTunnelReadyAsy
         new FakeDiscordProcessManager(new DiscordProcessSnapshot(0, [], [])),
         readinessProbe,
         tunnelReadinessRetryDelay: TimeSpan.Zero,
-        webProxyService: webProxy);
-    controller.TrySetTargetSelection(new TargetSelection([TargetIds.Wattpad]));
+        webProxyService: webProxy,
+        targetScopeResolver: TestTargets.Resolver(new DiscordAppScope(root, root, root)));
+    controller.TrySetTargetSelection(new TargetSelection([TestTargetIds.Wattpad]));
 
     try
     {
@@ -5450,7 +5447,7 @@ static async Task ControllerReusesCompleteScopedWebProxyProofAfterTunnelReadyAsy
         var details = controller.CreateDiagnosticDetails();
         Assert(details["webProxyProof.required"] == "True");
         Assert(details["webProxyProof.verified"] == "True");
-        Assert(details["webProxyProof.verifiedTargetIds"] == TargetIds.Wattpad);
+        Assert(details["webProxyProof.verifiedTargetIds"] == TestTargetIds.Wattpad);
         Assert(details["wireSockMode"] == "transparent");
         Assert(details["tunnelReadiness"] == "transparent-process-running");
 
@@ -5505,7 +5502,7 @@ static async Task ControllerKeepsCompleteWebProofWhenAppTargetsNeedActionAsync()
                 ["Discord=discord.com", "IMVU=imvu.com"],
                 18088,
                 2,
-                [TargetIds.Discord, TargetIds.IMVU])
+                [TargetIds.Discord, TestTargetIds.IMVU])
             : ScopedWebProxyProof.Failed(
                 "imvu.com",
                 18088,
@@ -5531,8 +5528,9 @@ static async Task ControllerKeepsCompleteWebProofWhenAppTargetsNeedActionAsync()
         readinessProbe,
         tunnelReadinessRetryDelay: TimeSpan.Zero,
         webProxyService: webProxy,
-        targetApplicationProofProvider: VerifiedTargetProof(TargetIds.Discord));
-    controller.TrySetTargetSelection(new TargetSelection([TargetIds.Discord, TargetIds.IMVU]));
+        targetApplicationProofProvider: VerifiedTargetProof(TargetIds.Discord),
+        targetScopeResolver: TestTargets.Resolver(new DiscordAppScope(root, root, root)));
+    controller.TrySetTargetSelection(new TargetSelection([TargetIds.Discord, TestTargetIds.IMVU]));
 
     try
     {
@@ -5550,7 +5548,7 @@ static async Task ControllerKeepsCompleteWebProofWhenAppTargetsNeedActionAsync()
         Assert(details["webProxyProof.verifiedTargetIds"] == "discord, imvu");
         Assert(details["targetAppProof.verified"] == "False");
         Assert(details["targetAppProof.verifiedTargetIds"] == TargetIds.Discord);
-        Assert(details["targetAppProof.missingTargetIds"] == TargetIds.IMVU);
+        Assert(details["targetAppProof.missingTargetIds"] == TestTargetIds.IMVU);
         Assert(details["targetProcessRefresh.manualActionRequired"] == "True");
         Assert(details["tunnelReadiness"] == "ready");
 
@@ -5613,8 +5611,9 @@ static async Task ControllerDemotesConnectedStateWhenTargetAccessProbeFailsAsync
         new FakeDiscordProcessManager(new DiscordProcessSnapshot(0, [], [])),
         readinessProbe,
         tunnelReadinessRetryDelay: TimeSpan.Zero,
-        webProxyService: webProxy);
-    controller.TrySetTargetSelection(new TargetSelection([TargetIds.Wattpad]));
+        webProxyService: webProxy,
+        targetScopeResolver: TestTargets.Resolver(new DiscordAppScope(root, root, root)));
+    controller.TrySetTargetSelection(new TargetSelection([TestTargetIds.Wattpad]));
 
     try
     {
@@ -5704,7 +5703,8 @@ static async Task ControllerRejectsAppWebTargetWhenOnlyScopedWebProxyProofExists
         discordManager,
         readinessProbe,
         tunnelReadinessRetryDelay: TimeSpan.Zero,
-        webProxyService: webProxy);
+        webProxyService: webProxy,
+        targetScopeResolver: TestTargets.Resolver(new DiscordAppScope(root, root, root)));
     controller.TrySetTargetSelection(new TargetSelection([TargetIds.Discord]));
 
     try
@@ -5742,7 +5742,7 @@ static async Task ControllerRequiresManualActionForNonDiscordAppTargetWithoutPro
 {
     var appTargetIds = new[]
     {
-        TargetIds.IMVU
+        TestTargetIds.IMVU
     };
     foreach (var targetId in appTargetIds)
     {
@@ -5789,7 +5789,8 @@ static async Task ControllerRequiresManualActionForNonDiscordAppTargetWithoutPro
             new FakeDiscordProcessManager(new DiscordProcessSnapshot(0, [], [])),
             readinessProbe,
             tunnelReadinessRetryDelay: TimeSpan.Zero,
-            webProxyService: webProxy);
+            webProxyService: webProxy,
+        targetScopeResolver: TestTargets.Resolver(new DiscordAppScope(root, root, root)));
         controller.TrySetTargetSelection(new TargetSelection([targetId]));
 
         try
@@ -5810,7 +5811,7 @@ static async Task ControllerRequiresManualActionForNonDiscordAppTargetWithoutPro
             Assert(details["targetProcessRefresh.message"]!.Contains(
                 targetId.Equals(TargetIds.LiVU, StringComparison.OrdinalIgnoreCase)
                     ? "LiVU"
-                    : targetId.Equals(TargetIds.IMVU, StringComparison.OrdinalIgnoreCase)
+                    : targetId.Equals(TestTargetIds.IMVU, StringComparison.OrdinalIgnoreCase)
                         ? "IMVU"
                         : targetId,
                 StringComparison.OrdinalIgnoreCase));
@@ -5881,8 +5882,9 @@ static async Task ControllerRequiresManualActionForMixedAppTargetsWithoutEveryPr
         readinessProbe,
         tunnelReadinessRetryDelay: TimeSpan.Zero,
         webProxyService: webProxy,
-        targetApplicationProofProvider: VerifiedTargetProof(TargetIds.Discord));
-    controller.TrySetTargetSelection(new TargetSelection([TargetIds.Discord, TargetIds.IMVU]));
+        targetApplicationProofProvider: VerifiedTargetProof(TargetIds.Discord),
+        targetScopeResolver: TestTargets.Resolver(new DiscordAppScope(root, root, root)));
+    controller.TrySetTargetSelection(new TargetSelection([TargetIds.Discord, TestTargetIds.IMVU]));
 
     try
     {
@@ -5961,8 +5963,9 @@ static async Task ControllerNormalizesIncompleteTargetApplicationProofAsync()
         readinessProbe,
         tunnelReadinessRetryDelay: TimeSpan.Zero,
         webProxyService: new FakeScopedWebProxyService(),
-        targetApplicationProofProvider: new FakeTargetApplicationProofProvider(incompleteProof));
-    controller.TrySetTargetSelection(new TargetSelection([TargetIds.Discord, TargetIds.IMVU]));
+        targetApplicationProofProvider: new FakeTargetApplicationProofProvider(incompleteProof),
+        targetScopeResolver: TestTargets.Resolver(new DiscordAppScope(root, root, root)));
+    controller.TrySetTargetSelection(new TargetSelection([TargetIds.Discord, TestTargetIds.IMVU]));
 
     try
     {
@@ -5978,7 +5981,7 @@ static async Task ControllerNormalizesIncompleteTargetApplicationProofAsync()
         Assert(details["targetProcessRefresh.runningProcessCount"] == "not-measured");
         Assert(details["targetAppProof.verified"] == "False");
         Assert(details["targetAppProof.verifiedTargetIds"] == TargetIds.Discord);
-        Assert(details["targetAppProof.missingTargetIds"] == TargetIds.IMVU);
+        Assert(details["targetAppProof.missingTargetIds"] == TestTargetIds.IMVU);
     }
     finally
     {
@@ -6040,7 +6043,8 @@ static async Task ControllerPromotesTargetActionAfterDiscordStartsAsync()
         readinessProbe,
         tunnelReadinessRetryDelay: TimeSpan.Zero,
         webProxyService: webProxy,
-        targetApplicationProofProvider: VerifiedTargetProof(TargetIds.Discord));
+        targetApplicationProofProvider: VerifiedTargetProof(TargetIds.Discord),
+        targetScopeResolver: TestTargets.Resolver(new DiscordAppScope(root, root, root)));
 
     try
     {
@@ -6117,7 +6121,7 @@ static async Task ControllerRecheckRequiresFreshWebProofBeforeConnectedAsync()
                 ["Discord=discord.com", "IMVU=imvu.com"],
                 18088,
                 2,
-                [TargetIds.Discord, TargetIds.IMVU])
+                [TargetIds.Discord, TestTargetIds.IMVU])
             : ScopedWebProxyProof.Failed(
                 "imvu.com",
                 18088,
@@ -6126,15 +6130,15 @@ static async Task ControllerRecheckRequiresFreshWebProofBeforeConnectedAsync()
                 verifiedTargetCount: 1,
                 failedTargets: "IMVU=imvu.com=Proxy CONNECT timed out.")
     };
-    var registry = TargetRegistry.CreateDefault();
+    var registry = TestTargets.Registry();
     Assert(registry.TryGet(TargetIds.Discord, out var discord));
-    Assert(registry.TryGet(TargetIds.IMVU, out var imvu));
+    Assert(registry.TryGet(TestTargetIds.IMVU, out var imvu));
     var targetProof = new MutableTargetApplicationProofProvider(
         new TargetApplicationProofResult(
             Required: true,
             IsVerified: false,
             VerifiedTargetIds: [TargetIds.Discord],
-            MissingTargetIds: [TargetIds.IMVU],
+            MissingTargetIds: [TestTargetIds.IMVU],
             Message: "IMVU app proof is waiting.",
             FailureKind: "TargetApplicationProofMissingOwnedConnection",
             Diagnostic: "imvu:process-not-running"));
@@ -6155,8 +6159,9 @@ static async Task ControllerRecheckRequiresFreshWebProofBeforeConnectedAsync()
         readinessProbe,
         tunnelReadinessRetryDelay: TimeSpan.Zero,
         webProxyService: webProxy,
-        targetApplicationProofProvider: targetProof);
-    controller.TrySetTargetSelection(new TargetSelection([TargetIds.Discord, TargetIds.IMVU]));
+        targetApplicationProofProvider: targetProof,
+        targetScopeResolver: TestTargets.Resolver(new DiscordAppScope(root, root, root)));
+    controller.TrySetTargetSelection(new TargetSelection([TargetIds.Discord, TestTargetIds.IMVU]));
 
     try
     {
@@ -6228,7 +6233,8 @@ static async Task ControllerDoesNotPromoteTargetActionUsingStaleWireSockMarkerAs
         discordManager,
         readinessProbe,
         tunnelReadinessRetryDelay: TimeSpan.Zero,
-        webProxyService: webProxy);
+        webProxyService: webProxy,
+        targetScopeResolver: TestTargets.Resolver(new DiscordAppScope(root, root, root)));
 
     try
     {
@@ -6317,8 +6323,9 @@ static async Task ControllerKeepsNonDiscordAppTargetsActionRequiredAfterRecheckA
         new FakeDiscordProcessManager(new DiscordProcessSnapshot(0, [], [])),
         readinessProbe,
         tunnelReadinessRetryDelay: TimeSpan.Zero,
-        webProxyService: webProxy);
-    controller.TrySetTargetSelection(new TargetSelection([TargetIds.IMVU]));
+        webProxyService: webProxy,
+        targetScopeResolver: TestTargets.Resolver(new DiscordAppScope(root, root, root)));
+    controller.TrySetTargetSelection(new TargetSelection([TestTargetIds.IMVU]));
 
     try
     {
@@ -6356,7 +6363,7 @@ static async Task ControllerRequiresReconnectWhenTargetPathAppearsAfterLaunchAsy
     var paths = new AppPaths(root);
     var executableResolver = new MutableTargetExecutablePathResolver();
     var scopeResolver = new TargetScopeResolver(
-        TargetRegistry.CreateDefault(),
+        TestTargets.Registry(),
         new DiscordAppScope(root, root, root),
         Path.Combine(root, "Astral.WebProxy.exe"),
         executableResolver);
@@ -6386,7 +6393,7 @@ static async Task ControllerRequiresReconnectWhenTargetPathAppearsAfterLaunchAsy
         tunnelReadinessRetryDelay: TimeSpan.Zero,
         targetScopeResolver: scopeResolver,
         webProxyService: webProxy);
-    controller.TrySetTargetSelection(new TargetSelection([TargetIds.IMVU]));
+    controller.TrySetTargetSelection(new TargetSelection([TestTargetIds.IMVU]));
 
     try
     {
@@ -6466,7 +6473,8 @@ static async Task ControllerKeepsTargetActionRequiredWhenRecheckIsCanceledAsync(
         discordManager,
         readinessProbe,
         tunnelReadinessRetryDelay: TimeSpan.Zero,
-        webProxyService: webProxy);
+        webProxyService: webProxy,
+        targetScopeResolver: TestTargets.Resolver(new DiscordAppScope(root, root, root)));
 
     try
     {
@@ -6547,7 +6555,8 @@ static async Task ControllerKeepsTargetActionRequiredWhenRecheckFailsWithActiveT
         discordManager,
         readinessProbe,
         tunnelReadinessRetryDelay: TimeSpan.Zero,
-        webProxyService: webProxy);
+        webProxyService: webProxy,
+        targetScopeResolver: TestTargets.Resolver(new DiscordAppScope(root, root, root)));
 
     try
     {
@@ -6633,7 +6642,8 @@ static async Task ControllerRefreshesRunningDiscordBeforeAppTunnelProofAsync()
         readinessProbe,
         tunnelReadinessRetryDelay: TimeSpan.Zero,
         webProxyService: webProxy,
-        targetApplicationProofProvider: VerifiedTargetProof(TargetIds.Discord));
+        targetApplicationProofProvider: VerifiedTargetProof(TargetIds.Discord),
+        targetScopeResolver: TestTargets.Resolver(new DiscordAppScope(root, root, root)));
     controller.TrySetTargetSelection(new TargetSelection([TargetIds.Discord]));
 
     try
@@ -6717,7 +6727,8 @@ static async Task ControllerAcceptsAppWebTargetWithTrafficProofAsync()
         readinessProbe,
         tunnelReadinessRetryDelay: TimeSpan.Zero,
         webProxyService: webProxy,
-        targetApplicationProofProvider: VerifiedTargetProof(TargetIds.Discord));
+        targetApplicationProofProvider: VerifiedTargetProof(TargetIds.Discord),
+        targetScopeResolver: TestTargets.Resolver(new DiscordAppScope(root, root, root)));
     controller.TrySetTargetSelection(new TargetSelection([TargetIds.Discord]));
 
     try
@@ -6795,7 +6806,8 @@ static async Task ControllerRejectsMissingWireSockHandshakeInVirtualAdapterModeA
         discordManager,
         readinessProbe,
         tunnelReadinessRetryDelay: TimeSpan.Zero,
-        webProxyService: webProxy);
+        webProxyService: webProxy,
+        targetScopeResolver: TestTargets.Resolver(new DiscordAppScope(root, root, root)));
 
     try
     {
@@ -6865,7 +6877,8 @@ static async Task ControllerReportsWireSockExitAfterFinalReadinessProbeAsync()
         new NullDiscordProcessManager(),
         readinessProbe,
         tunnelReadinessRetryDelay: TimeSpan.Zero,
-        webProxyService: webProxy);
+        webProxyService: webProxy,
+        targetScopeResolver: TestTargets.Resolver(new DiscordAppScope(root, root, root)));
 
     try
     {
@@ -6939,7 +6952,8 @@ static async Task ControllerRetriesDelayedWireSockAdapterAsync()
         discordManager,
         readinessProbe,
         tunnelReadinessRetryDelay: TimeSpan.Zero,
-        targetApplicationProofProvider: VerifiedTargetProof(TargetIds.Discord));
+        targetApplicationProofProvider: VerifiedTargetProof(TargetIds.Discord),
+        targetScopeResolver: TestTargets.Resolver(new DiscordAppScope(root, root, root)));
 
     try
     {
@@ -6997,7 +7011,8 @@ static async Task ControllerAcceptsVirtualAdapterReadinessAsync(
         discordManager,
         readinessProbe,
         tunnelReadinessRetryDelay: TimeSpan.Zero,
-        targetApplicationProofProvider: VerifiedTargetProof(TargetIds.Discord));
+        targetApplicationProofProvider: VerifiedTargetProof(TargetIds.Discord),
+        targetScopeResolver: TestTargets.Resolver(new DiscordAppScope(root, root, root)));
 
     try
     {
@@ -7072,7 +7087,8 @@ static async Task ControllerRejectsBlockedVirtualAdapterReadinessAsync(
         diagnostics,
         discordManager,
         readinessProbe,
-        tunnelReadinessRetryDelay: TimeSpan.Zero);
+        tunnelReadinessRetryDelay: TimeSpan.Zero,
+        targetScopeResolver: TestTargets.Resolver(new DiscordAppScope(root, root, root)));
 
     try
     {
@@ -7220,7 +7236,8 @@ static async Task ControllerBootstrapFailureAsync()
         new FakeProfileProvisioner(Path.Combine(root, "discord.conf")),
         new FakeProcessLauncher(new FakeManagedProcess()),
         TimeSpan.Zero,
-        accessLock);
+        accessLock,
+        targetScopeResolver: TestTargets.Resolver(new DiscordAppScope(root, root, root)));
 
     try
     {
@@ -7261,7 +7278,8 @@ static async Task ControllerNetworkFailureIsUserFriendlyAsync()
                 new SocketException((int)SocketError.HostNotFound))),
         new FakeProcessLauncher(new FakeManagedProcess()),
         TimeSpan.Zero,
-        accessLock);
+        accessLock,
+        targetScopeResolver: TestTargets.Resolver(new DiscordAppScope(root, root, root)));
 
     try
     {
@@ -7307,7 +7325,8 @@ static async Task ControllerDownloadTimeoutIsUserFriendlyAsync()
                     "A connection could not be established within the configured ConnectTimeout."))),
         new FakeProcessLauncher(new FakeManagedProcess()),
         TimeSpan.Zero,
-        accessLock);
+        accessLock,
+        targetScopeResolver: TestTargets.Resolver(new DiscordAppScope(root, root, root)));
 
     try
     {
@@ -7347,7 +7366,8 @@ static async Task ControllerDirectDownloadTimeoutIsUserFriendlyAsync()
                 "İndirme sırasında veri akışı zaman aşımına uğradı.")),
         new FakeProcessLauncher(new FakeManagedProcess()),
         TimeSpan.Zero,
-        accessLock);
+        accessLock,
+        targetScopeResolver: TestTargets.Resolver(new DiscordAppScope(root, root, root)));
 
     try
     {
@@ -7386,7 +7406,8 @@ static async Task ControllerAccessLockFailureIsUserFriendlyAsync()
         new FakeProfileProvisioner(Path.Combine(root, "discord.conf")),
         new FakeProcessLauncher(new FakeManagedProcess()),
         TimeSpan.Zero,
-        accessLock);
+        accessLock,
+        targetScopeResolver: TestTargets.Resolver(new DiscordAppScope(root, root, root)));
 
     try
     {
@@ -7453,13 +7474,13 @@ static async Task WindowsFirewallAccessLockUsesSelectedTargetDomainsAsync()
         new AppPaths(root),
         runner,
         "powershell.exe");
-    var registry = TargetRegistry.CreateDefault();
+    var registry = TestTargets.Registry();
     var resolver = new TargetScopeResolver(
         registry,
         new DiscordAppScope(root, root, root),
         Path.Combine(root, "Astral.WebProxy.exe"));
     var plan = resolver.Resolve(new TargetSelection(
-        [TargetIds.Wattpad, TargetIds.Blogspot]));
+        [TestTargetIds.Wattpad, TestTargetIds.Blogspot]));
 
     try
     {
@@ -7493,13 +7514,13 @@ static async Task WindowsFirewallTunnelScopeUsesSelectedTargetDomainsAsync()
         new AppPaths(root),
         runner,
         "powershell.exe");
-    var registry = TargetRegistry.CreateDefault();
+    var registry = TestTargets.Registry();
     var resolver = new TargetScopeResolver(
         registry,
         new DiscordAppScope(root, root, root),
         Path.Combine(root, "Astral.WebProxy.exe"));
     var plan = resolver.Resolve(new TargetSelection(
-        [TargetIds.Wattpad, TargetIds.Blogspot]));
+        [TestTargetIds.Wattpad, TestTargetIds.Blogspot]));
 
     try
     {
@@ -7542,13 +7563,13 @@ static async Task WindowsFirewallPrepareTunnelScopeUsesSingleCommandAsync()
         new AppPaths(root),
         runner,
         "powershell.exe");
-    var registry = TargetRegistry.CreateDefault();
+    var registry = TestTargets.Registry();
     var resolver = new TargetScopeResolver(
         registry,
         new DiscordAppScope(root, root, root),
         Path.Combine(root, "Astral.WebProxy.exe"));
     var plan = resolver.Resolve(new TargetSelection(
-        [TargetIds.Wattpad, TargetIds.Blogspot]));
+        [TestTargetIds.Wattpad, TestTargetIds.Blogspot]));
 
     try
     {
@@ -7619,12 +7640,12 @@ static async Task WindowsFirewallPrepareTunnelScopeLabelsSilentPowerShellFailure
         new AppPaths(root),
         runner,
         "powershell.exe");
-    var registry = TargetRegistry.CreateDefault();
+    var registry = TestTargets.Registry();
     var resolver = new TargetScopeResolver(
         registry,
         new DiscordAppScope(root, root, root),
         Path.Combine(root, "Astral.WebProxy.exe"));
-    var plan = resolver.Resolve(new TargetSelection([TargetIds.Wattpad]));
+    var plan = resolver.Resolve(new TargetSelection([TestTargetIds.Wattpad]));
 
     try
     {
@@ -8591,13 +8612,13 @@ static string GetProjectProperty(string projectPath, string propertyName)
 
 static RoutingPlan CreateWebProxyRoutingPlan(string root)
 {
-    var registry = TargetRegistry.CreateDefault();
+    var registry = TestTargets.Registry();
     var resolver = new TargetScopeResolver(
         registry,
         new DiscordAppScope(root, root, root),
         Path.Combine(root, "Astral.WebProxy.exe"));
 
-    return resolver.Resolve(new TargetSelection([TargetIds.Wattpad]));
+    return resolver.Resolve(new TargetSelection([TestTargetIds.Wattpad]));
 }
 
 static RoutingPlan CreateTargetRoutingPlan(
@@ -8605,7 +8626,7 @@ static RoutingPlan CreateTargetRoutingPlan(
     params string[] targetIds)
 {
     var resolver = new TargetScopeResolver(
-        TargetRegistry.CreateDefault(),
+        TestTargets.Registry(),
         new DiscordAppScope(root, root, root),
         Path.Combine(root, "Astral.WebProxy.exe"));
 
@@ -8614,7 +8635,7 @@ static RoutingPlan CreateTargetRoutingPlan(
 
 static FakeTargetApplicationProofProvider VerifiedTargetProof(params string[] targetIds)
 {
-    var registry = TargetRegistry.CreateDefault();
+    var registry = TestTargets.Registry();
     var targets = targetIds
         .Select(targetId =>
         {
@@ -10509,4 +10530,59 @@ file sealed class ObservingTunnelReadinessProbe(
         CaptureCount++;
         return capture();
     }
+}
+
+static class TestTargetIds
+{
+    public const string Wattpad = "wattpad";
+    public const string Tango = "tango";
+    public const string IMVU = "imvu";
+    public const string Blogspot = "blogspot";
+}
+
+// Former built-in presets that are reachable from Turkey without a tunnel.
+// They are kept only as test fixtures so generic web and non-Discord app
+// routing paths stay covered after their removal from the product registry.
+static class TestTargets
+{
+    public static TargetScopeResolver Resolver(DiscordAppScope discordScope) =>
+        new(
+            Registry(),
+            discordScope,
+            Path.Combine(AppContext.BaseDirectory, "Astral.WebProxy.exe"));
+
+    public static TargetRegistry Registry() =>
+        TargetRegistry.CreateDefaultWith(
+        [
+            TargetRegistry.Create(
+                TestTargetIds.Tango,
+                "Tango",
+                TargetCategory.LiveSocial,
+                TargetScopeKind.Web,
+                ["tango.me", "www.tango.me", "api.tango.me"],
+                [],
+                "tango",
+                ["tango.me", "www.tango.me"],
+                "https://www.tango.me"),
+            TargetRegistry.Create(
+                TestTargetIds.IMVU,
+                "IMVU",
+                TargetCategory.LiveSocial,
+                TargetScopeKind.ApplicationAndWeb,
+                ["imvu.com", "www.imvu.com", "secure.imvu.com", "api.imvu.com", "userimages-akm.imvu.com"],
+                ["IMVUClient.exe", "IMVU.exe"],
+                "imvu",
+                ["imvu.com", "www.imvu.com"],
+                "https://www.imvu.com"),
+            TargetRegistry.Create(
+                TestTargetIds.Blogspot,
+                "Blogspot",
+                TargetCategory.Blog,
+                TargetScopeKind.Web,
+                ["blogspot.com", "*.blogspot.com", "blogger.com", "www.blogger.com", "blogger.googleusercontent.com"],
+                [],
+                "blogspot",
+                ["blogspot.com", "blogger.com", "www.blogger.com", "blogger.googleusercontent.com"],
+                "https://www.blogger.com")
+        ]);
 }

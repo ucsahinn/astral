@@ -983,7 +983,7 @@ public partial class MainWindow : Window, IDisposable
         _targetOrder.Clear();
 
         var targets = _targetRegistry.GetBuiltInTargets();
-        var splitIndex = Math.Max(1, (targets.Count + 1) / 2);
+        var splitIndex = targets.Count;
         var index = 0;
         foreach (var target in targets)
         {
@@ -3156,19 +3156,14 @@ public partial class MainWindow : Window, IDisposable
         return iconKey switch
         {
             "discord" => new("DC", TargetVisualKind.Letter, Rgb(88, 101, 242), Rgb(125, 235, 255)),
-            "wattpad" => new("W", TargetVisualKind.Letter, Rgb(255, 103, 26), Rgb(255, 175, 72)),
             "bigo-live" => new("BG", TargetVisualKind.Letter, Rgb(27, 169, 255), Rgb(93, 255, 146)),
             "azar" => new("AZ", TargetVisualKind.Letter, Rgb(255, 89, 139), Rgb(125, 235, 255)),
-            "tango" => new("TG", TargetVisualKind.Letter, Rgb(255, 124, 50), Rgb(255, 217, 85)),
             "livu" => new("LV", TargetVisualKind.Letter, Rgb(165, 91, 255), Rgb(93, 255, 146)),
-            "imvu" => new("IM", TargetVisualKind.Letter, Rgb(35, 215, 162), Rgb(125, 235, 255)),
-            "blogspot" => new("BL", TargetVisualKind.Letter, Rgb(245, 132, 31), Rgb(255, 199, 89)),
             "radio-garden" => new("RG", TargetVisualKind.Letter, Rgb(29, 185, 84), Rgb(93, 255, 146)),
-            "deutsche-welle" => new("DW", TargetVisualKind.Letter, Rgb(17, 24, 39), Rgb(245, 247, 251)),
-            "voice-of-america" => new("VOA", TargetVisualKind.Letter, Rgb(30, 90, 168), Rgb(210, 31, 60)),
-            "eksi-sozluk" => new("E", TargetVisualKind.Letter, Rgb(106, 168, 79), Rgb(245, 247, 251)),
-            "grok" => new("G", TargetVisualKind.Letter, Rgb(16, 24, 32), Rgb(125, 235, 255)),
-            "imgur" => new("I", TargetVisualKind.Letter, Rgb(27, 183, 110), Rgb(245, 247, 251)),
+            "wattpad" => new("W", TargetVisualKind.Letter, Rgb(255, 103, 26), Rgb(255, 175, 72)),
+            "roblox" => new("RB", TargetVisualKind.Letter, Rgb(226, 35, 26), Rgb(245, 247, 251)),
+            "pixiv" => new("P", TargetVisualKind.Letter, Rgb(0, 150, 250), Rgb(125, 235, 255)),
+            "4chan" => new("4C", TargetVisualKind.Letter, Rgb(17, 119, 67), Rgb(255, 255, 238)),
             "pastebin" => new("PB", TargetVisualKind.Letter, Rgb(26, 158, 119), Rgb(125, 235, 255)),
             _ => new("A", TargetVisualKind.Letter, Rgb(125, 235, 255), Rgb(93, 255, 146))
         };

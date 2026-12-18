@@ -28,19 +28,14 @@ function Get-AstralSmokeExpectedLockDomains {
 
     $domainsByTarget = @{
         'discord' = @('discord.com', 'discordapp.com', 'discordapp.net', 'discord.gg', 'discord.gift', 'discord.media', 'discordstatus.com', 'discordcdn.com', 'cdn.discordapp.com', 'dl.discordapp.net', 'updates.discord.com', 'gateway.discord.gg', 'media.discordapp.net')
-        'wattpad' = @('wattpad.com', 'www.wattpad.com', 'api.wattpad.com', 'img.wattpad.com', 'static.wattpad.com')
         'azar' = @('azarlive.com', 'www.azarlive.com', 'api.azarlive.com', 'azarlive.io', 'api.azarlive.io')
         'bigo-live' = @('bigo.tv', 'www.bigo.tv', 'mobile.bigo.tv', 'bigolive.tv', 'www.bigolive.tv')
-        'imvu' = @('imvu.com', 'www.imvu.com', 'secure.imvu.com', 'api.imvu.com', 'userimages-akm.imvu.com')
         'livu' = @('livuapp.com', 'www.livuapp.com', 'livu.me', 'www.livu.me', 'api.livu.me')
-        'tango' = @('tango.me', 'www.tango.me', 'api.tango.me')
-        'blogspot' = @('blogspot.com', 'blogger.com', 'www.blogger.com', 'blogger.googleusercontent.com')
         'radio-garden' = @('radio.garden', 'www.radio.garden')
-        'deutsche-welle' = @('dw.com', 'www.dw.com', 'amp.dw.com', 'static.dw.com')
-        'voice-of-america' = @('voanews.com', 'www.voanews.com', 'learningenglish.voanews.com', 'gdb.voanews.com')
-        'eksi-sozluk' = @('eksisozluk.com', 'www.eksisozluk.com', 'eksisozluk1923.com', 'www.eksisozluk1923.com')
-        'grok' = @('grok.com', 'www.grok.com', 'x.ai', 'www.x.ai')
-        'imgur' = @('imgur.com', 'www.imgur.com', 'i.imgur.com', 'api.imgur.com', 's.imgur.com')
+        'wattpad' = @('wattpad.com', 'www.wattpad.com', 'api.wattpad.com', 'img.wattpad.com', 'static.wattpad.com')
+        'roblox' = @('roblox.com', 'www.roblox.com', 'web.roblox.com', 'apis.roblox.com', 'auth.roblox.com', 'assetdelivery.roblox.com', 'setup.rbxcdn.com', 'rbxcdn.com')
+        'pixiv' = @('pixiv.net', 'www.pixiv.net', 'accounts.pixiv.net', 'i.pximg.net', 's.pximg.net')
+        '4chan' = @('4chan.org', 'www.4chan.org', 'boards.4chan.org', 'sys.4chan.org', '4cdn.org', 'i.4cdn.org', 's.4cdn.org')
         'pastebin' = @('pastebin.com', 'www.pastebin.com', 'pastebin.pl', 'www.pastebin.pl')
     }
 
