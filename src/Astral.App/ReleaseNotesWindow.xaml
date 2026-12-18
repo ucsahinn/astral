@@ -82,7 +82,7 @@
                                 VerticalAlignment="Center">
                         <TextBlock FontSize="22"
                                    FontWeight="SemiBold"
-                                   Text="Astral VPN v2.2.41" />
+                                   Text="Astral VPN v2.2.42" />
                         <TextBlock Margin="0,5,0,0"
                                    FontSize="12"
                                    Foreground="{StaticResource SecondaryTextBrush}"
@@ -109,7 +109,7 @@
                                            FontSize="14"
                                            LineHeight="21"
                                            TextWrapping="Wrap"
-                                           Text="v2.2.41, hedef listesini Türkiye'de erişimi engelli servislere indirir; Roblox, Pixiv ve 4chan eklenir." />
+                                           Text="v2.2.42, hedef listesini Türkiye'de erişimi engelli servislere indirir; Roblox, Pixiv ve 4chan eklenir." />
                             </StackPanel>
                         </Border>
 
@@ -123,7 +123,7 @@
                                 <TextBlock FontSize="12"
                                            FontWeight="SemiBold"
                                            Foreground="{StaticResource AccentBrush}"
-                                           Text="V2.2.41 DEĞİŞİKLİKLERİ" />
+                                           Text="V2.2.42 DEĞİŞİKLİKLERİ" />
                                 <TextBlock Margin="0,10,0,0"
                                            FontSize="13"
                                            LineHeight="22"
@@ -144,7 +144,7 @@
                                 <TextBlock FontSize="13"
                                            LineHeight="22"
                                            TextWrapping="Wrap"
-                                           Text="&#x2022; Bilinen sorun: Roblox bağlantıdan önce açıksa web kanıtı zaman aşımına düşebilir; önce bağlanıp sonra Roblox'u açın." />
+                                           Text="&#x2022; Hedef testi kartında açıklama metni artık kırpılmaz; durum etiketi Test Et düğmesinin yanına taşındı." />
                                 <TextBlock FontSize="13"
                                            LineHeight="22"
                                            TextWrapping="Wrap"
@@ -194,7 +194,7 @@
                     <TextBlock VerticalAlignment="Center"
                                FontSize="11"
                                Foreground="{StaticResource MutedTextBrush}"
-                               Text="v2.2.41 release notu" />
+                               Text="v2.2.42 release notu" />
                     <Button Grid.Column="1"
                             Margin="0,0,10,0"
                             Height="40"
