@@ -770,7 +770,7 @@
                                     <Grid>
                                         <Grid.RowDefinitions>
                                             <RowDefinition Height="Auto" />
-                                            <RowDefinition Height="30" />
+                                            <RowDefinition Height="Auto" MinHeight="30" />
                                             <RowDefinition Height="Auto" />
                                         </Grid.RowDefinitions>
                                         <Grid>
@@ -799,6 +799,7 @@
                                             </StackPanel>
                                             <Border Grid.Column="1"
                                                     x:Name="TargetTestStatusBadge"
+                                                    Margin="6,0,0,0"
                                                     MinWidth="42"
                                                     Height="18"
                                                     Padding="6,0"
