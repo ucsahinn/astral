@@ -57,7 +57,10 @@ function New-UpdateManifest {
         ForEach-Object {
             $relativePath = [IO.Path]::GetFullPath($_.FullName).Substring($manifestRoot.Length).TrimStart('\', '/')
             $relativePath = $relativePath -replace '\\', '/'
-            $fileHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $_.FullName).Hash
+            # Lowercase hex: uppercase digests can match token prefixes such as
+            # Square's "EAAA" rule in the package secret scan. The updater
+            # compares digests case-insensitively.
+            $fileHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $_.FullName).Hash.ToLowerInvariant()
             [pscustomobject]@{
                 path = $relativePath
                 length = $_.Length

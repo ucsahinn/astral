@@ -82,11 +82,11 @@
                                 VerticalAlignment="Center">
                         <TextBlock FontSize="22"
                                    FontWeight="SemiBold"
-                                   Text="Astral VPN v2.2.40" />
+                                   Text="Astral VPN v2.2.41" />
                         <TextBlock Margin="0,5,0,0"
                                    FontSize="12"
                                    Foreground="{StaticResource SecondaryTextBrush}"
-                                   Text="Güncelleme denetimi erişim düzeltmesi" />
+                                   Text="Türkiye'de engelli hedefler güncellemesi" />
                     </StackPanel>
                 </Grid>
 
@@ -109,7 +109,7 @@
                                            FontSize="14"
                                            LineHeight="21"
                                            TextWrapping="Wrap"
-                                           Text="v2.2.40, başlangıç güncelleme denetimi ağ veya GitHub hatasıyla sonuçlansa bile Denetle düğmesini görünür bırakır; kullanıcı uygulamayı yeniden başlatmadan elle tekrar deneyebilir." />
+                                           Text="v2.2.41, hedef listesini Türkiye'de erişimi engelli servislere indirir; Roblox, Pixiv ve 4chan eklenir." />
                             </StackPanel>
                         </Border>
 
@@ -123,32 +123,32 @@
                                 <TextBlock FontSize="12"
                                            FontWeight="SemiBold"
                                            Foreground="{StaticResource AccentBrush}"
-                                           Text="V2.2.40 DEĞİŞİKLİKLERİ" />
+                                           Text="V2.2.41 DEĞİŞİKLİKLERİ" />
                                 <TextBlock Margin="0,10,0,0"
                                            FontSize="13"
                                            LineHeight="22"
                                            TextWrapping="Wrap"
-                                           Text="&#x2022; Güncelleme bulunmadığında veya denetim başarısız olduğunda üst çubukta Denetle düğmesi görünür kalır." />
+                                           Text="&#x2022; Türkiye'den doğrudan açılan Tango, IMVU, Blogspot, DW, VOA, Ekşi Sözlük, Grok ve Imgur hedef listesinden kaldırıldı." />
                                 <TextBlock FontSize="13"
                                            LineHeight="22"
                                            TextWrapping="Wrap"
-                                           Text="&#x2022; Denetim sürerken düğme Denetleniyor durumunu gösterir; yeni sürüm bulunduğunda aynı düğme Güncelle eylemine dönüşür." />
+                                           Text="&#x2022; Roblox (uygulama + web), Pixiv ve 4chan hedefleri eklendi; Wattpad korunuyor." />
                                 <TextBlock FontSize="13"
                                            LineHeight="22"
                                            TextWrapping="Wrap"
-                                           Text="&#x2022; GitHub 503 hata senaryosu ve başarılı güncelleme bulma senaryosu ayrı gerçek WPF testleriyle doğrulanır." />
+                                           Text="&#x2022; Kullanıcı klasörüne kurulan uygulamalar yalnız hedefin beyan ettiği yayıncının geçerli Authenticode imzasıyla güvenilir sayılır (Roblox Corporation)." />
                                 <TextBlock FontSize="13"
                                            LineHeight="22"
                                            TextWrapping="Wrap"
-                                           Text="&#x2022; Paket .NET çalışma zamanını içerir; destek sınırı Windows 10/11 x64'tür ve son kullanıcıya ayrı .NET kurulumu gerekmez." />
+                                           Text="&#x2022; Hedef kartları tek ızgarada dörder sütunla gösterilir." />
                                 <TextBlock FontSize="13"
                                            LineHeight="22"
                                            TextWrapping="Wrap"
-                                           Text="&#x2022; WireSock pakette bulunmazsa mevcut sabit URL, SHA-256, Authenticode, yayıncı ve sürüm doğrulamalı ilk-kurulum yolu kullanılır." />
+                                           Text="&#x2022; Bilinen sorun: Roblox bağlantıdan önce açıksa web kanıtı zaman aşımına düşebilir; önce bağlanıp sonra Roblox'u açın." />
                                 <TextBlock FontSize="13"
                                            LineHeight="22"
                                            TextWrapping="Wrap"
-                                           Text="&#x2022; Optimize edilmiş yerel H.264 arka plan videosu, azaltılmış hareket ve bozuk-dosya fallback davranışı korunur." />
+                                           Text="&#x2022; Paket .NET çalışma zamanını içerir; destek sınırı Windows 10/11 x64'tür." />
                             </StackPanel>
                         </Border>
 
@@ -194,7 +194,7 @@
                     <TextBlock VerticalAlignment="Center"
                                FontSize="11"
                                Foreground="{StaticResource MutedTextBrush}"
-                               Text="v2.2.40 release notu" />
+                               Text="v2.2.41 release notu" />
                     <Button Grid.Column="1"
                             Margin="0,0,10,0"
                             Height="40"
