@@ -184,8 +184,19 @@ try {
             throw 'gitleaks bulunamadi; release paketi secret scan calistirilamadi.'
         }
 
-        & $gitleaks.Source dir $output --redact --no-banner --exit-code 1
+        $packageLeakReport = Join-Path ([IO.Path]::GetTempPath()) (
+            'astral-package-gitleaks-' + [guid]::NewGuid().ToString('N') + '.json')
+        & $gitleaks.Source dir $output --redact --no-banner --exit-code 1 `
+            --report-format json --report-path $packageLeakReport
         if ($LASTEXITCODE -ne 0) {
+            # Secret values stay redacted; only rule, file and line are printed.
+            if (Test-Path -LiteralPath $packageLeakReport) {
+                $findings = Get-Content -Raw -LiteralPath $packageLeakReport | ConvertFrom-Json
+                foreach ($finding in $findings) {
+                    Write-Host "gitleaks bulgu: $($finding.RuleID) $($finding.File):$($finding.StartLine)"
+                }
+            }
+
             throw "Release paketi gitleaks taramasi hata kodu $LASTEXITCODE ile basarisiz oldu"
         }
     }
