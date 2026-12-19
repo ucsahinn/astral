@@ -109,7 +109,7 @@ Değerler uyuşmazsa ZIP'i çalıştırmayın; iki dosyayı da silip resmi relea
 | Sorun giderme | [docs/sorun-giderme.md](docs/sorun-giderme.md) |
 | Mimari | [docs/mimari.md](docs/mimari.md) |
 | Kaynak sorun denetimi | [docs/kaynak-sorun-denetimi.md](docs/kaynak-sorun-denetimi.md) |
-| v2.2.42 release notu | [docs/releases/v2.2.42.md](docs/releases/v2.2.42.md) |
+| v2.2.43 release notu | [docs/releases/v2.2.43.md](docs/releases/v2.2.43.md) |
 | v2.2.39 release notu | [docs/releases/v2.2.39.md](docs/releases/v2.2.39.md) |
 | v2.2.38 release notu | [docs/releases/v2.2.38.md](docs/releases/v2.2.38.md) |
 | v2.2.37 release notu | [docs/releases/v2.2.37.md](docs/releases/v2.2.37.md) |

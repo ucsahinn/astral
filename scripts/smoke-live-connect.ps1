@@ -31,6 +31,8 @@ $normalizedTargetIds = @(
         } |
         Select-Object -Unique
 )
+# Smoke kopyasi kullanicinin Baslat menusu kisayolunu degistirmesin.
+$env:ASTRAL_DISABLE_START_MENU_SHORTCUT = '1'
 if ($normalizedTargetIds.Count -eq 0) {
     throw 'Canli smoke testi icin en az bir hedef secilmelidir.'
 }
