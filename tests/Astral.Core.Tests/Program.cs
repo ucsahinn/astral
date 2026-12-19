@@ -446,6 +446,9 @@ static Task TargetRegistryDefinesBuiltInPresetsAsync()
     Assert(roblox.ExecutableHints.Any(hint => hint.FileName == "RobloxPlayerBeta.exe"));
     Assert(registry.TryGet(TargetIds.Pixiv, out var pixiv));
     Assert(pixiv.Domains.Any(domain => domain.Matches("i-cf.pximg.net")));
+    Assert(Astral.Core.WebProxy.WindowsScopedWebProxyService.CreateProxyEnvironment(null)
+        .TryGetValue("ASTRAL_WEBPROXY_ALLOW_PUBLIC_DNS_FALLBACK", out var dohValue)
+        && dohValue == "1");
     Assert(registry.TryGet(TargetIds.FourChan, out var fourChan));
     Assert(fourChan.Domains.Any(domain => domain.Value == "i.4cdn.org"));
     Assert(discord.Label == "Discord");

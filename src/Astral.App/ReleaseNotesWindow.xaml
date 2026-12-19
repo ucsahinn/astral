@@ -82,7 +82,7 @@
                                 VerticalAlignment="Center">
                         <TextBlock FontSize="22"
                                    FontWeight="SemiBold"
-                                   Text="Astral VPN v2.2.44" />
+                                   Text="Astral VPN v2.2.45" />
                         <TextBlock Margin="0,5,0,0"
                                    FontSize="12"
                                    Foreground="{StaticResource SecondaryTextBrush}"
@@ -110,7 +110,7 @@
                                            FontSize="14"
                                            LineHeight="21"
                                            TextWrapping="Wrap"
-                                           Text="v2.2.44, hedef listesini Türkiye'de erişimi engelli servislere indirir; Roblox, Pixiv ve 4chan eklenir." />
+                                           Text="v2.2.45, hedef listesini Türkiye'de erişimi engelli servislere indirir; Roblox, Pixiv ve 4chan eklenir." />
                             </StackPanel>
                         </Border>
 
@@ -124,7 +124,7 @@
                                 <TextBlock FontSize="12"
                                            FontWeight="SemiBold"
                                            Foreground="{StaticResource AccentBrush}"
-                                           Text="v2.2.44 DEĞİŞİKLİKLERİ" />
+                                           Text="v2.2.45 DEĞİŞİKLİKLERİ" />
                                 <TextBlock Margin="0,10,0,0"
                                            FontSize="13"
                                            LineHeight="22"
@@ -145,7 +145,7 @@
                                 <TextBlock FontSize="13"
                                            LineHeight="22"
                                            TextWrapping="Wrap"
-                                           Text="&#x2022; Klavye odağı Bağlan düğmesinde ve anahtarlarda daha belirgin; Pixiv görselleri tüm pximg.net sunucularından tünelden geçer; Başlat menüsü kısayolu güvenli olmayan bağlantılı klasörlere yazılmaz." />
+                                           Text="&#x2022; Seçili web hedefleri artık tünel içinden Cloudflare DNS ile çözülür; roblox.com, pixiv.net ve 4chan.org ana adresleri operatörün engel sunucusuna gitmez." />
                                 <TextBlock FontSize="13"
                                            LineHeight="22"
                                            TextWrapping="Wrap"
@@ -195,7 +195,7 @@
                     <TextBlock VerticalAlignment="Center"
                                FontSize="11"
                                Foreground="{StaticResource MutedTextBrush}"
-                               Text="v2.2.44 release notu" />
+                               Text="v2.2.45 release notu" />
                     <Button Grid.Column="1"
                             Margin="0,0,10,0"
                             Height="40"

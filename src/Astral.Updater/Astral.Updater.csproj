@@ -8,8 +8,8 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <AssemblyName>Astral.Updater</AssemblyName>
     <RootNamespace>Astral.Updater</RootNamespace>
-    <Version>2.2.44</Version>
-    <FileVersion>2.2.44.0</FileVersion>
+    <Version>2.2.45</Version>
+    <FileVersion>2.2.45.0</FileVersion>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\Astral.Core\Astral.Core.csproj" />

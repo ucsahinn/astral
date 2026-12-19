@@ -512,6 +512,25 @@ file static class UpstreamConnector
     {
         try
         {
+            // ISP DNS'i engelli alan adları için herkese açık bir engel sunucusu
+            // IP'si döndürebilir (ör. 195.175.254.2). Bu yanıt "public" göründüğü
+            // için yalnızca özel adreste yedeğe geçmek yetmez: proxy trafiği engel
+            // sunucusuna gider. Yedek çözümleyici açıksa önce o kullanılır.
+            if (IsPublicDnsFallbackEnabled())
+            {
+                var bypassAddresses = await ResolveBypassSystemDnsAsync(
+                    host,
+                    cancellationToken);
+                if (bypassAddresses.Any(WebProxyEndpointPolicy.IsPublicAddress))
+                {
+                    return await ConnectResolvedAddressAsync(
+                        host,
+                        bypassAddresses,
+                        port,
+                        cancellationToken);
+                }
+            }
+
             IReadOnlyList<IPAddress> addresses = await Dns.GetHostAddressesAsync(
                 host,
                 cancellationToken);
@@ -594,7 +613,7 @@ file static class UpstreamConnector
             {
                 await client.ConnectAsync(address, port, cancellationToken);
                 Console.Error.WriteLine(
-                    $"Astral.WebProxy upstream DNS fallback resolved: {ProxyLogSanitizer.SanitizeHost(host)}");
+                    $"Astral.WebProxy upstream connected: {ProxyLogSanitizer.SanitizeHost(host)}");
                 return client;
             }
             catch (Exception exception) when (exception is SocketException or IOException)

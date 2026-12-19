@@ -260,6 +260,28 @@ public sealed class WindowsScopedWebProxyService : IScopedWebProxyService, IAsyn
     private readonly AppPaths _paths;
     private readonly ICommandRunner _commandRunner;
     private readonly IProcessLauncher _processLauncher;
+
+    // ISP DNS'i engelli hedeflere herkese açık bir engel sunucusu IP'si döndürür
+    // (ör. Türk Telekom 195.175.254.2). Proxy yalnızca PAC ile seçilen hedefleri
+    // alır ve WireSock AllowedApps içindedir; bu yüzden DoH sorgusu da tünelden
+    // gider ve yalnızca seçili hedefler için yapılır.
+    internal const string PublicDnsResolverEnvironmentVariable =
+        "ASTRAL_WEBPROXY_ALLOW_PUBLIC_DNS_FALLBACK";
+
+    internal static IReadOnlyDictionary<string, string?> CreateProxyEnvironment(
+        string? bundleExtractionBaseDirectory)
+    {
+        var environment = new Dictionary<string, string?>
+        {
+            [PublicDnsResolverEnvironmentVariable] = "1"
+        };
+        if (bundleExtractionBaseDirectory is not null)
+        {
+            environment["DOTNET_BUNDLE_EXTRACT_BASE_DIR"] = bundleExtractionBaseDirectory;
+        }
+
+        return environment;
+    }
     private readonly string _webProxyExecutable;
     private readonly IAstralDiagnostics _diagnostics;
     private readonly string _powerShellPath;
@@ -382,7 +404,8 @@ public sealed class WindowsScopedWebProxyService : IScopedWebProxyService, IAsyn
                 _webProxyExecutable,
                 arguments,
                 Path.GetDirectoryName(_webProxyExecutable)!,
-                _paths.TunnelLog);
+                _paths.TunnelLog,
+                CreateProxyEnvironment(null));
         }
         else
         {
@@ -392,11 +415,7 @@ public sealed class WindowsScopedWebProxyService : IScopedWebProxyService, IAsyn
                 arguments,
                 Path.GetDirectoryName(_webProxyExecutable)!,
                 _paths.TunnelLog,
-                new Dictionary<string, string?>
-                {
-                    ["DOTNET_BUNDLE_EXTRACT_BASE_DIR"] =
-                        _bundleExtractionBaseDirectory
-                });
+                CreateProxyEnvironment(_bundleExtractionBaseDirectory));
         }
         await EnsureProxyProcessStartedAsync(proxyPort, cancellationToken);
         progress?.Report("Seçili web hedefleri için yerel proxy hazır");
