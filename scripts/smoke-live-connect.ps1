@@ -6,6 +6,7 @@ param(
     [string[]]$TargetIds = @('discord'),
     [switch]$ManualTargetActionRecheck,
     [switch]$RequireTargetActionRecheck,
+    [int]$TargetActionSettleSeconds = 20,
     [int]$ManualTargetActionTimeoutSeconds = 120
 )
 
@@ -1387,6 +1388,11 @@ try {
             } $ManualTargetActionTimeoutSeconds
 
             if ([bool]$result.TargetActionProcessSeenBeforeRecheck) {
+                # Gercek kullanici gibi: uygulama yeniden acildiktan sonra hedef
+                # sunuculara baglanmasi icin bekle, sonra Kontrol Et'e bas.
+                # Surec gorulur gorulmez tiklamak, henuz TCP baglantisi olmayan
+                # uygulama icin kaniti haksiz yere basarisiz kilar.
+                Start-Sleep -Seconds $TargetActionSettleSeconds
                 $recheckStartedAt = Get-Date
                 $result.TargetActionRecheckButtonFound =
                     Invoke-AstralTargetTest -Window $window
