@@ -53,6 +53,31 @@ public partial class App : System.Windows.Application, IDisposable
     private AppPaths? _paths;
     private bool _disposed;
 
+    private void EnsureStartMenuShortcut()
+    {
+        try
+        {
+            var executablePath = Environment.ProcessPath;
+            if (string.IsNullOrWhiteSpace(executablePath))
+            {
+                return;
+            }
+
+            var result = StartMenuShortcutService.EnsureShortcut(executablePath);
+            _diagnostics?.Info(
+                "startMenu.shortcut",
+                "Başlat menüsü kısayolu denetlendi.",
+                new Dictionary<string, string?> { ["result"] = result });
+        }
+        catch (Exception ex)
+        {
+            _diagnostics?.Warning(
+                "startMenu.shortcut.failed",
+                "Başlat menüsü kısayolu oluşturulamadı.",
+                new Dictionary<string, string?> { ["error"] = ex.GetType().Name });
+        }
+    }
+
     protected override void OnStartup(StartupEventArgs e)
     {
         WindowsPresentationEnvironment.EnsureProcessEnvironment();
@@ -114,6 +139,7 @@ public partial class App : System.Windows.Application, IDisposable
         _diagnostics = new AstralDiagnostics(
             _paths,
             isDebugDiagnosticsEnabled: settingsStore.IsDebugDiagnosticsEnabled);
+        EnsureStartMenuShortcut();
         var browserAccessMigrated = settingsStore.EnsureBrowserAccessPreferenceInitialized();
         var targetSelectionInitialized = settingsStore.EnsureTargetSelectionInitialized();
         if (browserAccessMigrated)

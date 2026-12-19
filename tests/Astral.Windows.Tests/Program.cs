@@ -46,6 +46,17 @@ if (args.Length == 1)
     return 0;
 }
 
+{
+    var self = Environment.ProcessPath!;
+    if (!Astral.App.Installation.StartMenuShortcutService.ShouldRepoint(null, self)
+        || !Astral.App.Installation.StartMenuShortcutService.ShouldRepoint(@"C:\yok\Astral.exe", self)
+        || Astral.App.Installation.StartMenuShortcutService.ShouldRepoint(self, self))
+    {
+        throw new InvalidOperationException("Başlat menüsü kısayol yönlendirme kuralı beklenmedik sonuç verdi.");
+    }
+    Console.WriteLine("GEÇTİ Başlat menüsü kısayol yönlendirme kuralı");
+}
+
 static void RunWindowLifetimeOnly()
 {
     WindowsPresentationEnvironment.EnsureProcessEnvironment();
@@ -369,7 +380,7 @@ static void RenderMainWindow()
         SaveWindowPng(window, Path.Combine(
             FindRepositoryRoot(),
             "artifacts",
-            "ui-main-window-v2.2.42.png"));
+            "ui-main-window-v2.2.43.png"));
 
         Assert(window.ResizeMode == ResizeMode.NoResize);
         Assert(window.Width == 1280);
