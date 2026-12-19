@@ -208,6 +208,8 @@ public sealed class WindowsTargetExecutablePathResolver : ITargetExecutablePathR
             var fullPath = Path.GetFullPath(candidate);
             if (!Path.IsPathFullyQualified(fullPath)
                 || !File.Exists(fullPath)
+                // WireSock AllowedApps listesi virgülle ayrılır; virgüllü yol profili bozar.
+                || fullPath.Contains(',')
                 || IsReparsePoint(fullPath)
                 || HasReparsePointInExistingAncestors(fullPath)
                 || !target.ExecutableHints.Any(hint =>

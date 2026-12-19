@@ -34,7 +34,7 @@ function Get-AstralSmokeExpectedLockDomains {
         'radio-garden' = @('radio.garden', 'www.radio.garden')
         'wattpad' = @('wattpad.com', 'www.wattpad.com', 'api.wattpad.com', 'img.wattpad.com', 'static.wattpad.com')
         'roblox' = @('roblox.com', 'www.roblox.com', 'web.roblox.com', 'apis.roblox.com', 'auth.roblox.com', 'assetdelivery.roblox.com', 'setup.rbxcdn.com', 'rbxcdn.com')
-        'pixiv' = @('pixiv.net', 'www.pixiv.net', 'accounts.pixiv.net', 'i.pximg.net', 's.pximg.net')
+        'pixiv' = @('pixiv.net', 'www.pixiv.net', 'accounts.pixiv.net', 'pximg.net')
         '4chan' = @('4chan.org', 'www.4chan.org', 'boards.4chan.org', 'sys.4chan.org', '4cdn.org', 'i.4cdn.org', 's.4cdn.org')
         'pastebin' = @('pastebin.com', 'www.pastebin.com', 'pastebin.pl', 'www.pastebin.pl')
     }

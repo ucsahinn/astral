@@ -445,7 +445,7 @@ static Task TargetRegistryDefinesBuiltInPresetsAsync()
     Assert(roblox.ScopeKind == TargetScopeKind.ApplicationAndWeb);
     Assert(roblox.ExecutableHints.Any(hint => hint.FileName == "RobloxPlayerBeta.exe"));
     Assert(registry.TryGet(TargetIds.Pixiv, out var pixiv));
-    Assert(pixiv.Domains.Any(domain => domain.Value == "i.pximg.net"));
+    Assert(pixiv.Domains.Any(domain => domain.Matches("i-cf.pximg.net")));
     Assert(registry.TryGet(TargetIds.FourChan, out var fourChan));
     Assert(fourChan.Domains.Any(domain => domain.Value == "i.4cdn.org"));
     Assert(discord.Label == "Discord");

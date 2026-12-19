@@ -468,6 +468,9 @@
                             <Setter TargetName="Track"
                                     Property="BorderThickness"
                                     Value="2" />
+                            <Setter TargetName="Track"
+                                    Property="BorderBrush"
+                                    Value="#F5F7FB" />
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter Property="Opacity" Value="0.48" />
