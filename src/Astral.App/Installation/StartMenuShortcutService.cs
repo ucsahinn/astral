@@ -43,6 +43,13 @@ public static class StartMenuShortcutService
         try
         {
             var path = ShortcutPath;
+            // Yükseltilmiş süreç kullanıcıya ait bir klasöre yazıyor: bağlantı
+            // (junction/symlink) izlenirse korumalı bir dosyanın üzerine yazılabilir.
+            if (HasReparsePointInPath(path))
+            {
+                return "refused-reparse-point";
+            }
+
             var exists = File.Exists(path);
             dynamic shortcut = shell.CreateShortcut(path);
             if (exists && !ShouldRepoint((string?)shortcut.TargetPath, executablePath))
@@ -81,6 +88,28 @@ public static class StartMenuShortcutService
         return TryGetVersion(currentTarget) is { } current
             && TryGetVersion(executablePath) is { } candidate
             && candidate > current;
+    }
+
+    internal static bool HasReparsePointInPath(string path)
+    {
+        var current = new FileInfo(path) as FileSystemInfo;
+        while (current is not null)
+        {
+            if (current.Exists
+                && current.Attributes.HasFlag(FileAttributes.ReparsePoint))
+            {
+                return true;
+            }
+
+            current = current switch
+            {
+                FileInfo file => file.Directory,
+                DirectoryInfo directory => directory.Parent,
+                _ => null
+            };
+        }
+
+        return false;
     }
 
     private static Version? TryGetVersion(string path)

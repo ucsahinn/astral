@@ -55,6 +55,36 @@ if (args.Length == 1)
         throw new InvalidOperationException("Başlat menüsü kısayol yönlendirme kuralı beklenmedik sonuç verdi.");
     }
     Console.WriteLine("GEÇTİ Başlat menüsü kısayol yönlendirme kuralı");
+    var junctionProbe = Path.Combine(Path.GetTempPath(), "astral-junction-" + Guid.NewGuid().ToString("N"));
+    var junctionTarget = Directory.CreateDirectory(junctionProbe + "-target").FullName;
+    using (var mklink = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe")
+    {
+        ArgumentList = { "/c", "mklink", "/J", junctionProbe, junctionTarget },
+        UseShellExecute = false,
+        RedirectStandardOutput = true,
+        CreateNoWindow = true
+    })!)
+    {
+        mklink.WaitForExit();
+        if (mklink.ExitCode != 0)
+        {
+            throw new InvalidOperationException("Test junction oluşturulamadı.");
+        }
+    }
+    try
+    {
+        if (!Astral.App.Installation.StartMenuShortcutService.HasReparsePointInPath(Path.Combine(junctionProbe, "Astral VPN.lnk"))
+            || Astral.App.Installation.StartMenuShortcutService.HasReparsePointInPath(Path.Combine(junctionTarget, "Astral VPN.lnk")))
+        {
+            throw new InvalidOperationException("Başlat menüsü kısayolu bağlantı (reparse point) içeren yolu reddetmedi.");
+        }
+    }
+    finally
+    {
+        Directory.Delete(junctionProbe);
+        Directory.Delete(junctionTarget);
+    }
+    Console.WriteLine("GEÇTİ Başlat menüsü kısayolu bağlantılı yolu reddeder");
 }
 
 static void RunWindowLifetimeOnly()
@@ -380,7 +410,7 @@ static void RenderMainWindow()
         SaveWindowPng(window, Path.Combine(
             FindRepositoryRoot(),
             "artifacts",
-            "ui-main-window-v2.2.43.png"));
+            "ui-main-window-v2.2.44.png"));
 
         Assert(window.ResizeMode == ResizeMode.NoResize);
         Assert(window.Width == 1280);

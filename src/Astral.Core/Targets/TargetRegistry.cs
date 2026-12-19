@@ -180,7 +180,7 @@ public sealed class TargetRegistry
                 "Pixiv",
                 TargetCategory.Media,
                 TargetScopeKind.Web,
-                ["pixiv.net", "www.pixiv.net", "accounts.pixiv.net", "i.pximg.net", "s.pximg.net"],
+                ["pixiv.net", "www.pixiv.net", "accounts.pixiv.net", "pximg.net"],
                 [],
                 "pixiv",
                 ["pixiv.net", "www.pixiv.net"],

@@ -426,6 +426,9 @@
                                             <Setter TargetName="OuterRing"
                                                     Property="StrokeThickness"
                                                     Value="5" />
+                                            <Setter TargetName="OuterRing"
+                                                    Property="Stroke"
+                                                    Value="#F5F7FB" />
                                         </Trigger>
                                         <Trigger Property="IsEnabled" Value="False">
                                             <Setter Property="Opacity" Value="0.58" />
@@ -501,6 +504,7 @@
                                            TextTrimming="CharacterEllipsis" />
 
                                 <ProgressBar x:Name="StageProgressBar"
+                                             AutomationProperties.Name="Bağlantı ilerlemesi"
                                              Margin="0,9,0,0"
                                              Style="{StaticResource StageProgressStyle}"
                                              Value="0" />
@@ -1157,7 +1161,7 @@
                                VerticalAlignment="Center"
                                FontSize="11"
                                Foreground="{StaticResource SecondaryTextBrush}"
-                               Text="v2.2.43" />
+                               Text="v2.2.44" />
 
                     <Button Grid.Column="4"
                             x:Name="AutoUpdateButton"
