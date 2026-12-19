@@ -738,8 +738,11 @@ function Stop-AstralProcess {
         return
     }
 
+    # Astral pencere kapanisinda temizlik icin 22 sn butce ayirir
+    # (MainWindow.ShutdownCleanupTimeout). Bundan kisa beklemek, butce icinde
+    # suren mesru bir kapanisi zorla oldurur ve PAC/kilit temizligini yarida keser.
     [void]$Process.CloseMainWindow()
-    [void]$Process.WaitForExit(15000)
+    [void]$Process.WaitForExit(30000)
     if (-not $Process.HasExited) {
         $script:AstralForceStopUsed = $true
         Stop-Process -Id $Process.Id -Force
