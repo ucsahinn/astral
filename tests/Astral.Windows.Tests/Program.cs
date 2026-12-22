@@ -253,6 +253,7 @@ static void RenderWindows()
                     VerifyConnectCanBeCancelledFromToggle();
                     VerifyMaintenanceBlocksCloseAndControls();
                     VerifyWindowScalesToSmallWorkArea();
+                    VerifyStartupTaskDefinition();
                     VerifyWindowLifetimeBehavior();
                     VerifySingleInstanceMessageIncludesProcessHint();
                     VerifyPortableInstallDiagnosticsSanitizesLegacyBrand();
@@ -413,7 +414,7 @@ static void RenderMainWindow()
         SaveWindowPng(window, Path.Combine(
             FindRepositoryRoot(),
             "artifacts",
-            "ui-main-window-v2.2.45.png"));
+            "ui-main-window-v2.3.0.png"));
 
         Assert(window.ResizeMode == ResizeMode.NoResize);
         Assert(window.Width == 1280);
@@ -991,6 +992,26 @@ static void VerifyMaintenanceBlocksCloseAndControls()
         ForceCloseWindow(window);
         Directory.Delete(root, recursive: true);
     }
+}
+
+static void VerifyStartupTaskDefinition()
+{
+    const string executable = @"C:\Araçlar & Oyun\Astral.exe";
+    var xml = WindowsStartupLaunchService.BuildTaskXml(executable, "S-1-5-21-1-2-3-1001");
+    Assert(xml.Contains("<RunLevel>HighestAvailable</RunLevel>", StringComparison.Ordinal));
+    Assert(xml.Contains("--background-start", StringComparison.Ordinal));
+    Assert(xml.Contains("<ExecutionTimeLimit>PT0S</ExecutionTimeLimit>", StringComparison.Ordinal));
+    Assert(WindowsStartupLaunchService.IsTaskForExecutable(xml, executable));
+    Assert(!WindowsStartupLaunchService.IsTaskForExecutable(xml, @"C:\Baska\Astral.exe"));
+
+    // Windows'un kendi şema denetimi; görev kaydedilmez.
+    dynamic service = Activator.CreateInstance(Type.GetTypeFromProgID("Schedule.Service")!)!;
+    service.Connect();
+    service.GetFolder("\\").RegisterTask("Astral Test", xml.Replace(
+        "S-1-5-21-1-2-3-1001",
+        System.Security.Principal.WindowsIdentity.GetCurrent().User!.Value,
+        StringComparison.Ordinal), 1, null, null, 3, null);
+    Console.WriteLine("GEÇTİ Açılış görevi Windows şemasından geçti");
 }
 
 static void VerifyWindowScalesToSmallWorkArea()

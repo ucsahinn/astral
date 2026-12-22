@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Windows;
 
@@ -15,11 +16,24 @@ public partial class ReleaseNotesWindow : Window
 
     private void OpenReleasePage_Click(object sender, RoutedEventArgs e)
     {
-        Process.Start(new ProcessStartInfo
+        try
         {
-            FileName = _releaseUri.AbsoluteUri,
-            UseShellExecute = true
-        });
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = _releaseUri.AbsoluteUri,
+                UseShellExecute = true
+            });
+        }
+        catch (Exception exception)
+            when (exception is Win32Exception or InvalidOperationException)
+        {
+            // Varsayılan tarayıcı yoksa pencere çökmez; adres gösterilir.
+            System.Windows.MessageBox.Show(
+                "Tarayıcı açılamadı. Adres: " + _releaseUri.AbsoluteUri,
+                "Astral",
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning);
+        }
     }
 
     private void Close_Click(object sender, RoutedEventArgs e)

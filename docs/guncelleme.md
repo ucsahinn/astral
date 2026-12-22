@@ -71,7 +71,9 @@ Amaç, indirme veya doğrulama hatasının çalışan uygulama klasörünü kull
 
 ## Kısayol ve Başlangıç Kaydı
 
-Astral portable klasörü yerinde güncellendiği için mevcut kısayollar ve Windows başlangıç kaydı aynı `Astral.exe` yolunu kullanmaya devam eder.
+Astral portable klasörü yerinde güncellendiği için mevcut kısayollar ve Windows başlangıç görevi aynı `Astral.exe` yolunu kullanmaya devam eder.
+
+Astral yönetici izni istediği için Windows eski `Run` kaydını açılışta atlıyordu. v2.3.0'dan itibaren kullanıcıya özel bir zamanlanmış görev (`Astral Autostart <SID>`) kullanılır; açılışta izin penceresi çıkmaz. Eski kayıt ilk çalıştırmada kendiliğinden taşınır.
 
 Kullanıcı klasörü elle taşırsa kısayol veya başlangıç kaydını yeniden oluşturması gerekebilir.
 

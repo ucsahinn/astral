@@ -82,11 +82,11 @@
                                 VerticalAlignment="Center">
                         <TextBlock FontSize="22"
                                    FontWeight="SemiBold"
-                                   Text="Astral VPN v2.2.45" />
+                                   Text="Astral VPN v2.3.0" />
                         <TextBlock Margin="0,5,0,0"
                                    FontSize="12"
                                    Foreground="{StaticResource SecondaryTextBrush}"
-                                   Text="Türkiye'de engelli hedefler güncellemesi" />
+                                   Text="Kararlılık, görünüm ve güvenlik güncellemesi" />
                     </StackPanel>
                 </Grid>
 
@@ -110,7 +110,7 @@
                                            FontSize="14"
                                            LineHeight="21"
                                            TextWrapping="Wrap"
-                                           Text="v2.2.45, hedef listesini Türkiye'de erişimi engelli servislere indirir; Roblox, Pixiv ve 4chan eklenir." />
+                                           Text="v2.3.0, Chrome ve Edge yönlendirmesini onarır, bağlantı kopmalarında kendini toparlar ve arayüzü daha okunur yapar." />
                             </StackPanel>
                         </Border>
 
@@ -124,32 +124,32 @@
                                 <TextBlock FontSize="12"
                                            FontWeight="SemiBold"
                                            Foreground="{StaticResource AccentBrush}"
-                                           Text="v2.2.45 DEĞİŞİKLİKLERİ" />
+                                           Text="v2.3.0 DEĞİŞİKLİKLERİ" />
                                 <TextBlock Margin="0,10,0,0"
                                            FontSize="13"
                                            LineHeight="22"
                                            TextWrapping="Wrap"
-                                           Text="&#x2022; Türkiye'den doğrudan açılan Tango, IMVU, Blogspot, DW, VOA, Ekşi Sözlük, Grok ve Imgur hedef listesinden kaldırıldı." />
+                                           Text="&#x2022; Chrome ve Edge artık seçili web hedeflerini gerçekten Astral üzerinden açar." />
                                 <TextBlock FontSize="13"
                                            LineHeight="22"
                                            TextWrapping="Wrap"
-                                           Text="&#x2022; Roblox (uygulama + web), Pixiv ve 4chan hedefleri eklendi; Wattpad korunuyor." />
+                                           Text="&#x2022; Bağlanırken ana düğmeyle iptal edebilirsiniz." />
                                 <TextBlock FontSize="13"
                                            LineHeight="22"
                                            TextWrapping="Wrap"
-                                           Text="&#x2022; Kullanıcı klasörüne kurulan uygulamalar yalnız hedefin beyan ettiği yayıncının geçerli Authenticode imzasıyla güvenilir sayılır (Roblox Corporation)." />
+                                           Text="&#x2022; Yerel proxy kapanırsa yeniden başlar; sürekli kapanırsa bağlantı güvenli biçimde kesilir." />
                                 <TextBlock FontSize="13"
                                            LineHeight="22"
                                            TextWrapping="Wrap"
-                                           Text="&#x2022; Hedef kartları tek ızgarada dörder sütunla gösterilir." />
+                                           Text="&#x2022; Windows açılışında başlatma artık çalışır ve izin penceresi göstermez." />
                                 <TextBlock FontSize="13"
                                            LineHeight="22"
                                            TextWrapping="Wrap"
-                                           Text="&#x2022; Seçili web hedefleri artık tünel içinden Cloudflare DNS ile çözülür; roblox.com, pixiv.net ve 4chan.org ana adresleri operatörün engel sunucusuna gitmez." />
+                                           Text="&#x2022; Güncelleme yarıda kesilirse uygulama dosyaları eksik kalmaz." />
                                 <TextBlock FontSize="13"
                                            LineHeight="22"
                                            TextWrapping="Wrap"
-                                           Text="&#x2022; Paket .NET çalışma zamanını içerir; destek sınırı Windows 10/11 x64'tür." />
+                                           Text="&#x2022; Düğme yazıları, hedef kartları ve küçük ekran görünümü iyileştirildi." />
                             </StackPanel>
                         </Border>
 
@@ -195,7 +195,7 @@
                     <TextBlock VerticalAlignment="Center"
                                FontSize="11"
                                Foreground="{StaticResource MutedTextBrush}"
-                               Text="v2.2.45 release notu" />
+                               Text="v2.3.0 release notu" />
                     <Button Grid.Column="1"
                             Margin="0,0,10,0"
                             Height="40"

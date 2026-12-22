@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Windows;
 using Astral.Core.WireSock;
@@ -43,10 +44,23 @@ public partial class WireSockConsentWindow : Window
 
     private static void OpenUri(Uri uri)
     {
-        Process.Start(new ProcessStartInfo
+        try
         {
-            FileName = uri.AbsoluteUri,
-            UseShellExecute = true
-        });
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = uri.AbsoluteUri,
+                UseShellExecute = true
+            });
+        }
+        catch (Exception exception)
+            when (exception is Win32Exception or InvalidOperationException)
+        {
+            // Varsayılan tarayıcı yoksa pencere çökmez; adres gösterilir.
+            System.Windows.MessageBox.Show(
+                "Tarayıcı açılamadı. Adres: " + uri.AbsoluteUri,
+                "Astral",
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning);
+        }
     }
 }
