@@ -121,62 +121,52 @@ public static class ProtectedUpdateStaging
             AccessControlType.Allow));
 
         var target = new DirectoryInfo(directory);
-        var takeOwnership = IsElevated()
-            && !IsTrustedOwner(target.GetAccessControl(AccessControlSections.Owner)
-                .GetOwner(typeof(SecurityIdentifier)) as SecurityIdentifier);
-        if (takeOwnership)
+        if (IsElevated() && !IsTrustedOwner(GetOwner(target)))
         {
-            // Klasörü önceden başka bir hesap açtıysa sahibi olarak ACL'yi geri
-            // değiştirebilir; sahiplik ve içerideki özel izinler sıfırlanır.
-            security.SetOwner(administrators);
+            // Klasörü başka bir hesap önceden açmışsa ACL değişikliği yetmez: açık
+            // tuttuğu tanıtıcıyla izinleri geri alabilir. İçeriğe güvenilmez; klasör
+            // kenara alınır ve izinleri baştan verilmiş yeni bir klasör açılır.
+            Directory.Move(
+                target.FullName,
+                target.FullName + ".untrusted-" + Guid.NewGuid().ToString("N"));
+            security.CreateDirectory(target.FullName);
+            target = new DirectoryInfo(directory);
+            RejectReparsePoint(target.FullName);
+            if (!IsTrustedOwner(GetOwner(target)))
+            {
+                throw new InvalidOperationException(
+                    "Astral veri klasörü güvenli biçimde oluşturulamadı.");
+            }
         }
 
         target.SetAccessControl(security);
-        if (takeOwnership)
-        {
-            ResetChildren(target, administrators);
-        }
     }
 
     [SupportedOSPlatform("windows")]
-    internal static bool IsTrustedOwner(SecurityIdentifier? owner) =>
-        owner is not null
-        && (owner.IsWellKnown(WellKnownSidType.BuiltinAdministratorsSid)
-            || owner.IsWellKnown(WellKnownSidType.LocalSystemSid));
+    private static SecurityIdentifier? GetOwner(DirectoryInfo directory) =>
+        directory.GetAccessControl(AccessControlSections.Owner)
+            .GetOwner(typeof(SecurityIdentifier)) as SecurityIdentifier;
+
+    [SupportedOSPlatform("windows")]
+    internal static bool IsTrustedOwner(SecurityIdentifier? owner)
+    {
+        if (owner is null)
+        {
+            return false;
+        }
+
+        // Yükseltilmiş hesabın kendi açtığı klasörler de geçerlidir; ayrım başka
+        // hesaplara karşıdır.
+        using var identity = WindowsIdentity.GetCurrent();
+        return owner.IsWellKnown(WellKnownSidType.BuiltinAdministratorsSid)
+            || owner.IsWellKnown(WellKnownSidType.LocalSystemSid)
+            || (identity.User is { } user && owner.Equals(user));
+    }
 
     [SupportedOSPlatform("windows")]
     private static bool IsElevated()
     {
         using var identity = WindowsIdentity.GetCurrent();
         return new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);
-    }
-
-    [SupportedOSPlatform("windows")]
-    private static void ResetChildren(DirectoryInfo directory, SecurityIdentifier owner)
-    {
-        foreach (var entry in directory.EnumerateFileSystemInfos())
-        {
-            if (entry.Attributes.HasFlag(FileAttributes.ReparsePoint))
-            {
-                throw new InvalidOperationException(
-                    "Astral veri klasöründe junction veya symlink bulunamaz.");
-            }
-
-            if (entry is DirectoryInfo child)
-            {
-                var childSecurity = new DirectorySecurity();
-                childSecurity.SetOwner(owner);
-                childSecurity.SetAccessRuleProtection(isProtected: false, preserveInheritance: false);
-                child.SetAccessControl(childSecurity);
-                ResetChildren(child, owner);
-            }
-            else if (entry is FileInfo file)
-            {
-                var fileSecurity = new FileSecurity();
-                fileSecurity.SetOwner(owner);
-                fileSecurity.SetAccessRuleProtection(isProtected: false, preserveInheritance: false);
-                file.SetAccessControl(fileSecurity);
-            }
-        }
     }
 }

@@ -296,8 +296,7 @@ public sealed class WindowsScopedWebProxyService : IScopedWebProxyService, IAsyn
     private readonly string _webProxyExecutable;
     private readonly IAstralDiagnostics _diagnostics;
     private readonly TimeSpan _proxyListenTimeout;
-    private readonly Func<int, CancellationToken, Task<bool>> _loopbackProbe =
-        CanConnectLoopbackAsync;
+    private readonly Func<int, CancellationToken, Task<bool>>? _loopbackProbe;
     private readonly int _preferredProxyPort;
     private readonly Action<string>? _executableTrustVerifier;
     private readonly Func<Stream, string, CancellationToken, Task<int?>>
@@ -743,7 +742,7 @@ public sealed class WindowsScopedWebProxyService : IScopedWebProxyService, IAsyn
             bundleExtractionBaseDirectory,
             proxyListenTimeout)
     {
-        _loopbackProbe = loopbackProbe ?? CanConnectLoopbackAsync;
+        _loopbackProbe = loopbackProbe;
         _targetHttpsProofVerifier =
             targetHttpsProofVerifier
             ?? throw new ArgumentNullException(
@@ -1305,7 +1304,7 @@ public sealed class WindowsScopedWebProxyService : IScopedWebProxyService, IAsyn
         while (!_proxyProcess.HasExited)
         {
             if (_proxyListenTimeout == TimeSpan.Zero
-                || await _loopbackProbe(proxyPort, cancellationToken))
+                || await IsProxyReachableAsync(proxyPort, cancellationToken))
             {
                 return;
             }
@@ -1344,6 +1343,21 @@ public sealed class WindowsScopedWebProxyService : IScopedWebProxyService, IAsyn
             $"Port {proxyPort.ToString(CultureInfo.InvariantCulture)} dinlenemedi; " +
             "önceki oturumdan kalan proxy süreci veya başka bir yerel servis portu kullanıyor olabilir. " +
             $"Çıkış kodu: {exitCode?.ToString(CultureInfo.InvariantCulture) ?? "bilinmiyor"}.");
+    }
+
+    private async Task<bool> IsProxyReachableAsync(
+        int port,
+        CancellationToken cancellationToken)
+    {
+        if (_loopbackProbe is not null)
+        {
+            return await _loopbackProbe(port, cancellationToken);
+        }
+
+        // Portu araya giren başka bir süreç dinliyorsa PAC ona yönlendirilmez.
+        return await CanConnectLoopbackAsync(port, cancellationToken)
+            && _proxyProcess is not null
+            && LoopbackListener.GetOwnerProcessId(port) == _proxyProcess.ProcessId;
     }
 
     private void OnProxyProcessExited(object? sender, EventArgs e) =>

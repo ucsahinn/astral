@@ -201,6 +201,7 @@ internal static class AstralUpdater
             .Select(file => UpdatePackageValidator.NormalizeRelativePath(file.Path))
             .Where(path => !filesToInstall.Contains(path))
             .ToArray() ?? [];
+        var changed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var staged = new List<(string Staged, string Destination)>();
 
         try
@@ -248,18 +249,23 @@ internal static class AstralUpdater
                 }
 
                 ReplaceFile(stagedPath, destination, log);
+                changed.Add(destination);
             }
 
             foreach (var relativePath in staleFiles)
             {
                 var stalePath = UpdatePackageValidator.GetSafePath(targetRoot, relativePath);
                 RetryFileOperation(() => File.Delete(stalePath));
+                changed.Add(stalePath);
             }
 
             progress.Report(
                 88,
                 "Son kontrol yapılıyor",
                 "Yeni dosyalar doğrulanıyor.");
+            changed.Add(UpdatePackageValidator.GetSafePath(
+                targetRoot,
+                UpdatePackageValidator.ManifestFileName));
             CopyManifest(
                 targetRoot,
                 newManifest,
@@ -279,7 +285,13 @@ internal static class AstralUpdater
             log.Write("Restoring previous files.");
             try
             {
-                RestoreBackup(backups, copiedWithoutBackup, log);
+                // Hiç değişmemiş (ör. kilitli) dosya geri yazılmaya çalışılmaz.
+                RestoreBackup(
+                    backups
+                        .Where(item => changed.Contains(item.Key) || !File.Exists(item.Key))
+                        .ToDictionary(StringComparer.OrdinalIgnoreCase),
+                    copiedWithoutBackup,
+                    log);
             }
             catch (UpdateRollbackException rollbackException)
             {
@@ -552,8 +564,18 @@ internal static class AstralUpdater
             try
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(item.Key)!);
-                RetryFileOperation(() =>
-                    File.Move(item.Value, item.Key, overwrite: true));
+                // Taşıma, yedek klasörünün yalnız yöneticiye açık izinlerini getirirdi;
+                // kopya hedef klasörün izinlerini alır.
+                var staged = item.Key + StagedSuffix;
+                try
+                {
+                    RetryFileOperation(() => File.Copy(item.Value, staged, overwrite: true));
+                    ReplaceFile(staged, item.Key, log);
+                }
+                finally
+                {
+                    File.Delete(staged);
+                }
             }
             catch (Exception exception)
             {

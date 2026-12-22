@@ -143,6 +143,9 @@ static void FailedApplyRestoresEveryFile()
     }
 
     Assert(error is not null, "Kilitli dosya hatasi yutuldu.");
+    Assert(
+        error!.GetType().Name != "UpdateRollbackException",
+        "Hic degismeyen kilitli dosya yuzunden karisik kurulum uyarisi verildi.");
     Assert(File.ReadAllText(Path.Combine(target, "Astral.exe")) == "eski-exe", "Exe geri gelmedi.");
     Assert(File.ReadAllText(Path.Combine(target, "yeni.dll")) == "onceki-dll", "Kilitli dosya bozuldu.");
     Assert(File.ReadAllText(Path.Combine(target, "eski.dll")) == "eski-dll", "Eski dosya kayboldu.");

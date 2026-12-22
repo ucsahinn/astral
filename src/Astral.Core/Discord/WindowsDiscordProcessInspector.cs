@@ -154,15 +154,17 @@ public sealed class WindowsDiscordProcessInspector : IDiscordProcessManager
             }
 
             var failures = new List<string>();
+            // Kapatma başladıktan sonra iptal, Discord'u kapalı bırakmamalı; yeniden
+            // açma tamamlanır ve iptal ancak ondan sonra uygulanır.
+            cancellationToken.ThrowIfCancellationRequested();
             foreach (var target in targets.Targets)
             {
-                cancellationToken.ThrowIfCancellationRequested();
                 try
                 {
                     await StopDiscordProcessAsync(
                         target.Process,
                         gracefulTimeout,
-                        cancellationToken);
+                        CancellationToken.None);
                 }
                 catch (Exception exception)
                     when (exception is InvalidOperationException
@@ -354,7 +356,6 @@ public sealed class WindowsDiscordProcessInspector : IDiscordProcessManager
 
         foreach (var launchSpec in launchSpecs)
         {
-            cancellationToken.ThrowIfCancellationRequested();
             try
             {
                 ShellExecuteUnelevated(launchSpec);

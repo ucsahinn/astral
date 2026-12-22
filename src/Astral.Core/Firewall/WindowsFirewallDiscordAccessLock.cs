@@ -143,6 +143,11 @@ public sealed class WindowsFirewallDiscordAccessLock : IDiscordAccessLock
         return RunScriptAsync("Remove", BuildRemoveScript(), cancellationToken);
     }
 
+    // Yönetici PowerShell'i kullanıcının Belgeler klasöründeki sahte bir
+    // NetSecurity modülünü otomatik yüklememeli.
+    private const string TrustedModulePathPrefix =
+        "$env:PSModulePath = Join-Path $PSHOME 'Modules'\n";
+
     private async Task RunScriptAsync(
         string operation,
         string script,
@@ -156,7 +161,7 @@ public sealed class WindowsFirewallDiscordAccessLock : IDiscordAccessLock
                 "-NoProfile",
                 "-NonInteractive",
                 "-Command",
-                script
+                TrustedModulePathPrefix + script
             ],
             _paths.DataDirectory,
             ScriptTimeout,

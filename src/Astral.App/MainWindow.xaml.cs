@@ -283,8 +283,6 @@ public partial class MainWindow : Window, IDisposable
     {
         _isMaintenanceRunning = running;
         ToggleButton.IsEnabled = !running && !_controller.Snapshot.IsBusy;
-        CleanProfileButton.IsEnabled = !running;
-        RestartButton.IsEnabled = !running;
         ApplyRepairButtonState(_controller.Snapshot);
         ApplyUpdateControls(_controller.Snapshot.IsBusy);
         RefreshTargetScopeView(_controller.Snapshot.IsBusy
@@ -2288,6 +2286,8 @@ public partial class MainWindow : Window, IDisposable
                 }
             }
 
+            // İptal edilen ölçüm "hedef başarısız" diye kaydedilmez.
+            lifetimeToken.ThrowIfCancellationRequested();
             var webRouteSuccessCount = selectedTargets.Count(target =>
                 _targetProbeResults.TryGetValue(target.Id, out var result)
                 && IsTargetWebRouteVerified(target, result));
@@ -4734,7 +4734,7 @@ public partial class MainWindow : Window, IDisposable
         }
 
         _isUpdateOperationRunning = true;
-        SetUpdateControlsEnabled(false);
+        ApplyUpdateControls(isBusy: false);
         ToggleButton.IsEnabled = false;
         RepairButton.IsEnabled = false;
 
@@ -5052,6 +5052,8 @@ public partial class MainWindow : Window, IDisposable
             && !_isUpdateCheckRunning
             && !_isMaintenanceRunning
             && (!hasUpdate || !isBusy));
+        CleanProfileButton.IsEnabled = !IsMaintenanceActive;
+        RestartButton.IsEnabled = !IsMaintenanceActive;
     }
 
     private void SetUpdateControlsEnabled(bool enabled)
