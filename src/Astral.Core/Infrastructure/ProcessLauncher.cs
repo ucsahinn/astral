@@ -8,8 +8,9 @@ namespace Astral.Core.Infrastructure;
 
 public sealed class ProcessLauncher : IProcessLauncher
 {
-    private static readonly ConcurrentDictionary<string, object> LogLocks =
+    private static readonly ConcurrentDictionary<string, LogGate> LogGates =
         new(StringComparer.OrdinalIgnoreCase);
+    internal const long MaxLogBytes = 5 * 1024 * 1024;
     internal static readonly TimeSpan DisposeKilledProcessExitTimeout =
         TimeSpan.FromMilliseconds(1200);
     internal static readonly TimeSpan DisposeLogPumpTimeout =
@@ -81,10 +82,52 @@ public sealed class ProcessLauncher : IProcessLauncher
                 $"{Path.GetFileName(executable)} başlatılamadı.");
         }
 
-        return new ManagedProcess(
-            process,
-            logPath,
-            Path.GetFileNameWithoutExtension(executable));
+        try
+        {
+            return new ManagedProcess(
+                process,
+                logPath,
+                Path.GetFileNameWithoutExtension(executable));
+        }
+        catch
+        {
+            // Günlük açılamazsa süreci izleyecek kimse kalmaz; sahipsiz bırakılmaz.
+            try
+            {
+                process.Kill(entireProcessTree: true);
+            }
+            catch (Exception exception)
+                when (exception is InvalidOperationException
+                    or System.ComponentModel.Win32Exception)
+            {
+            }
+
+            process.Dispose();
+            throw;
+        }
+    }
+
+    private sealed class LogGate
+    {
+        public int Writers { get; set; }
+    }
+
+    // Yalnız dosyaya yazan başka süreç yokken çağrılır.
+    private static void RotateLogIfNeeded(string logPath)
+    {
+        try
+        {
+            var file = new FileInfo(logPath);
+            if (file.Exists && file.Length > MaxLogBytes)
+            {
+                File.Move(logPath, logPath + ".1", overwrite: true);
+            }
+        }
+        catch (Exception exception)
+            when (exception is IOException or UnauthorizedAccessException)
+        {
+            Debug.WriteLine(exception);
+        }
     }
 
     private sealed class ManagedProcess : IManagedProcess
@@ -92,7 +135,7 @@ public sealed class ProcessLauncher : IProcessLauncher
         private readonly Process _process;
         private readonly int _processId;
         private readonly string _processName;
-        private readonly object _logLock;
+        private readonly LogGate _logLock;
         private readonly StreamWriter _log;
         private readonly Task _stdoutPump;
         private readonly Task _stderrPump;
@@ -110,19 +153,28 @@ public sealed class ProcessLauncher : IProcessLauncher
                 ? "Hedef"
                 : processName;
             Directory.CreateDirectory(Path.GetDirectoryName(logPath)!);
-            _logLock = LogLocks.GetOrAdd(
+            _logLock = LogGates.GetOrAdd(
                 Path.GetFullPath(logPath),
-                static _ => new object());
-            _log = new StreamWriter(
-                new FileStream(
-                    logPath,
-                    FileMode.Append,
-                    FileAccess.Write,
-                    FileShare.ReadWrite | FileShare.Delete),
-                new UTF8Encoding(encoderShouldEmitUTF8Identifier: false))
+                static _ => new LogGate());
+            lock (_logLock)
             {
-                AutoFlush = true
-            };
+                if (_logLock.Writers == 0)
+                {
+                    RotateLogIfNeeded(logPath);
+                }
+
+                _log = new StreamWriter(
+                    new FileStream(
+                        logPath,
+                        FileMode.Append,
+                        FileAccess.Write,
+                        FileShare.ReadWrite | FileShare.Delete),
+                    new UTF8Encoding(encoderShouldEmitUTF8Identifier: false))
+                {
+                    AutoFlush = true
+                };
+                _logLock.Writers++;
+            }
 
             _process.Exited += OnExited;
             _stdoutPump = PumpAsync(_process.StandardOutput, _processName + ":OUT");
@@ -305,7 +357,12 @@ public sealed class ProcessLauncher : IProcessLauncher
                 "SYS",
                 $"{_processName} süreci kapandı. Kod={ExitCode?.ToString(CultureInfo.InvariantCulture) ?? "bilinmiyor"}");
             _exitConfirmed = _exitConfirmed || HasExited;
-            await _log.DisposeAsync();
+            lock (_logLock)
+            {
+                _log.Dispose();
+                _logLock.Writers--;
+            }
+
             _process.Dispose();
         }
 
@@ -340,6 +397,9 @@ public sealed class ProcessLauncher : IProcessLauncher
             {
                 try
                 {
+                    // WireSock ve WebProxy aynı dosyaya yazar. Her akış kendi
+                    // konumunu tuttuğu için sona gitmeden yazmak satırları ezer.
+                    _log.BaseStream.Seek(0, SeekOrigin.End);
                     _log.WriteLine(
                         $"{DateTimeOffset.Now:O} [{channel}] {redactedMessage.ReplaceLineEndings(" ")}");
                 }

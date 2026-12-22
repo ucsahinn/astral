@@ -263,7 +263,7 @@ public partial class App : System.Windows.Application, IDisposable
             commandRunner);
         var webProxyService = new WindowsScopedWebProxyService(
             _paths,
-            commandRunner,
+            new WindowsInternetSettings(),
             new ProcessLauncher(),
             webProxyExecutable,
             _diagnostics,

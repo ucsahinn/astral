@@ -247,18 +247,19 @@ public sealed class WindowsScopedWebProxyService : IScopedWebProxyService, IAsyn
 
     private const int MaxConcurrentProbeTargets = MaxConcurrentProbeTargetsForTesting;
     private const int MaxTargetProofAttempts = 2;
-    private static readonly TimeSpan ScriptTimeout = TimeSpan.FromSeconds(20);
     private static readonly TimeSpan TargetProofTimeout = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan TargetProofRetryDelay = TimeSpan.FromMilliseconds(750);
     private static readonly TimeSpan ProcessStartupValidationDelay =
         TimeSpan.FromMilliseconds(450);
-    private static readonly JsonSerializerOptions StatusJsonOptions = new()
+    private static readonly TimeSpan DefaultProxyListenTimeout = TimeSpan.FromSeconds(10);
+    private static readonly JsonSerializerOptions StateJsonOptions = new()
     {
-        PropertyNameCaseInsensitive = true
+        PropertyNameCaseInsensitive = true,
+        WriteIndented = true
     };
 
     private readonly AppPaths _paths;
-    private readonly ICommandRunner _commandRunner;
+    private readonly IInternetSettings _internetSettings;
     private readonly IProcessLauncher _processLauncher;
 
     // ISP DNS'i engelli hedeflere herkese açık bir engel sunucusu IP'si döndürür
@@ -284,7 +285,7 @@ public sealed class WindowsScopedWebProxyService : IScopedWebProxyService, IAsyn
     }
     private readonly string _webProxyExecutable;
     private readonly IAstralDiagnostics _diagnostics;
-    private readonly string _powerShellPath;
+    private readonly TimeSpan _proxyListenTimeout;
     private readonly int _preferredProxyPort;
     private readonly Action<string>? _executableTrustVerifier;
     private readonly Func<Stream, string, CancellationToken, Task<int?>>
@@ -295,26 +296,24 @@ public sealed class WindowsScopedWebProxyService : IScopedWebProxyService, IAsyn
 
     public WindowsScopedWebProxyService(
         AppPaths paths,
-        ICommandRunner commandRunner,
+        IInternetSettings internetSettings,
         IProcessLauncher processLauncher,
         string webProxyExecutable,
         IAstralDiagnostics? diagnostics = null,
-        string? powerShellPath = null,
         int preferredProxyPort = DefaultProxyPort,
         Action<string>? executableTrustVerifier = null,
         bool deleteExecutableDirectoryOnDispose = false,
-        string? bundleExtractionBaseDirectory = null)
+        string? bundleExtractionBaseDirectory = null,
+        TimeSpan? proxyListenTimeout = null)
     {
         _paths = paths ?? throw new ArgumentNullException(nameof(paths));
-        _commandRunner = commandRunner ?? throw new ArgumentNullException(nameof(commandRunner));
+        _internetSettings = internetSettings ?? throw new ArgumentNullException(nameof(internetSettings));
         _processLauncher = processLauncher ?? throw new ArgumentNullException(nameof(processLauncher));
         _webProxyExecutable = string.IsNullOrWhiteSpace(webProxyExecutable)
             ? throw new ArgumentException("Web proxy yolu boş olamaz.", nameof(webProxyExecutable))
             : Path.GetFullPath(webProxyExecutable);
         _diagnostics = diagnostics ?? NullAstralDiagnostics.Instance;
-        _powerShellPath = string.IsNullOrWhiteSpace(powerShellPath)
-            ? GetDefaultPowerShellPath()
-            : powerShellPath;
+        _proxyListenTimeout = proxyListenTimeout ?? DefaultProxyListenTimeout;
         if (preferredProxyPort is <= 0 or > 65535)
         {
             throw new ArgumentOutOfRangeException(
@@ -384,7 +383,7 @@ public sealed class WindowsScopedWebProxyService : IScopedWebProxyService, IAsyn
             "127.0.0.1",
             proxyPort);
         await File.WriteAllTextAsync(_paths.WebProxyPacFile, pacScript, cancellationToken);
-        var pacUri = new Uri(_paths.WebProxyPacFile).AbsoluteUri;
+        var pacUrl = PacEndpoint.CreateUrl(proxyPort, pacScript);
 
         var arguments = new List<string>
         {
@@ -420,9 +419,8 @@ public sealed class WindowsScopedWebProxyService : IScopedWebProxyService, IAsyn
         await EnsureProxyProcessStartedAsync(proxyPort, cancellationToken);
         progress?.Report("Seçili web hedefleri için yerel proxy hazır");
 
-        await RunScriptAsync(
-            BuildApplyPacScript(pacUri),
-            cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+        ApplyPacSetting(pacUrl);
         _diagnostics.Info(
             "webProxy.apply",
             "Seçili web hedefleri için PAC ayarı uygulandı.",
@@ -430,7 +428,7 @@ public sealed class WindowsScopedWebProxyService : IScopedWebProxyService, IAsyn
             {
                 ["proxyRuleCount"] = routingPlan.ProxyRules.Count.ToString(CultureInfo.InvariantCulture),
                 ["proxyPort"] = proxyPort.ToString(CultureInfo.InvariantCulture),
-                ["pac"] = "file"
+                ["pac"] = "http"
             });
     }
 
@@ -482,25 +480,21 @@ public sealed class WindowsScopedWebProxyService : IScopedWebProxyService, IAsyn
             return ScopedWebProxyStatus.NotRequired();
         }
 
-        var expectedPacUri = new Uri(_paths.WebProxyPacFile).AbsoluteUri;
-        var proxyPort = TryReadProxyPortFromPac(_paths.WebProxyPacFile);
+        var pacScript = await TryReadPacScriptAsync(cancellationToken);
+        var proxyPort = TryReadProxyPortFromPac(pacScript);
+        var expectedPacUrl = pacScript is not null && proxyPort is { } port
+            ? PacEndpoint.CreateUrl(port, pacScript)
+            : null;
         var proxyProcessRunning = _proxyProcess is not null && !_proxyProcess.HasExited;
-        var scriptResult = await RunStatusScriptAsync(expectedPacUri, cancellationToken);
-        var pacFileExists = scriptResult.PacFileExists ?? File.Exists(_paths.WebProxyPacFile);
-        var stateFileExists = scriptResult.StateFileExists ?? File.Exists(_paths.WebProxyStateFile);
-        var currentAutoConfigUrl = scriptResult.CurrentAutoConfigURL;
-        var stateOwnerValid = string.Equals(
-            scriptResult.StateOwner,
-            "Astral",
-            StringComparison.Ordinal);
-        var stateAppliedValid = string.Equals(
-            scriptResult.StateAppliedAutoConfigURL,
-            expectedPacUri,
-            StringComparison.OrdinalIgnoreCase);
-        var autoConfigValid = string.Equals(
-            currentAutoConfigUrl,
-            expectedPacUri,
-            StringComparison.OrdinalIgnoreCase);
+        var pacFileExists = pacScript is not null;
+        var stateFileExists = File.Exists(_paths.WebProxyStateFile);
+        var state = ReadState();
+        var currentAutoConfigUrl = _internetSettings.GetAutoConfigUrl();
+        var stateOwnerValid = state is not null;
+        var stateAppliedValid = expectedPacUrl is not null
+            && state?.AppliedAutoConfigURL == expectedPacUrl;
+        var autoConfigValid = expectedPacUrl is not null
+            && currentAutoConfigUrl == expectedPacUrl;
         var isApplied = pacFileExists
             && stateFileExists
             && stateOwnerValid
@@ -524,7 +518,7 @@ public sealed class WindowsScopedWebProxyService : IScopedWebProxyService, IAsyn
             Required: true,
             IsApplied: isApplied,
             Message: message,
-            ExpectedAutoConfigUrl: expectedPacUri,
+            ExpectedAutoConfigUrl: expectedPacUrl,
             CurrentAutoConfigUrl: currentAutoConfigUrl,
             PacFileExists: pacFileExists,
             StateFileExists: stateFileExists,
@@ -645,9 +639,16 @@ public sealed class WindowsScopedWebProxyService : IScopedWebProxyService, IAsyn
     public async Task ClearAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        await StopProxyProcessAsync(cancellationToken);
-        await StopOwnedOrphanProxyProcessesAsync(cancellationToken);
-        await RunScriptAsync(BuildRestorePacScript(), cancellationToken);
+        try
+        {
+            // Önce ayar geri alınır; tarayıcı kapanmış bir proxy'ye yönlenmez.
+            RestorePacSetting();
+        }
+        finally
+        {
+            await StopProxyProcessAsync(cancellationToken);
+            await StopOwnedOrphanProxyProcessesAsync(cancellationToken);
+        }
 
         try
         {
@@ -680,23 +681,22 @@ public sealed class WindowsScopedWebProxyService : IScopedWebProxyService, IAsyn
 
     internal WindowsScopedWebProxyService(
         AppPaths paths,
-        ICommandRunner commandRunner,
+        IInternetSettings internetSettings,
         IProcessLauncher processLauncher,
         string webProxyExecutable,
         Func<Stream, string, CancellationToken, Task<int?>> targetHttpsProofVerifier,
         IAstralDiagnostics? diagnostics = null,
-        string? powerShellPath = null,
         int preferredProxyPort = DefaultProxyPort,
         Action<string>? executableTrustVerifier = null,
         bool deleteExecutableDirectoryOnDispose = false,
-        string? bundleExtractionBaseDirectory = null)
+        string? bundleExtractionBaseDirectory = null,
+        TimeSpan? proxyListenTimeout = null)
         : this(
             paths,
-            commandRunner,
+            internetSettings,
             processLauncher,
             webProxyExecutable,
             diagnostics,
-            powerShellPath,
             preferredProxyPort,
             executableTrustVerifier,
             deleteExecutableDirectoryOnDispose,
@@ -1257,9 +1257,24 @@ public sealed class WindowsScopedWebProxyService : IScopedWebProxyService, IAsyn
         }
 
         await Task.Delay(ProcessStartupValidationDelay, cancellationToken);
-        if (!_proxyProcess.HasExited)
+        var waited = Stopwatch.StartNew();
+        while (!_proxyProcess.HasExited)
         {
-            return;
+            if (_proxyListenTimeout == TimeSpan.Zero
+                || await CanConnectLoopbackAsync(proxyPort, cancellationToken))
+            {
+                return;
+            }
+
+            if (waited.Elapsed >= _proxyListenTimeout)
+            {
+                await StopProxyProcessAsync(cancellationToken);
+                throw new InvalidOperationException(
+                    "Astral yerel web proxy başlatılamadı. Süreç açıldı ancak " +
+                    $"{_proxyListenTimeout.TotalSeconds.ToString("0", CultureInfo.InvariantCulture)} saniye içinde bağlantı kabul etmedi.");
+            }
+
+            await Task.Delay(TimeSpan.FromMilliseconds(100), cancellationToken);
         }
 
         var exitCode = _proxyProcess.ExitCode;
@@ -1271,175 +1286,114 @@ public sealed class WindowsScopedWebProxyService : IScopedWebProxyService, IAsyn
             $"Çıkış kodu: {exitCode?.ToString(CultureInfo.InvariantCulture) ?? "bilinmiyor"}.");
     }
 
-    private async Task RunScriptAsync(
-        string script,
+    private static async Task<bool> CanConnectLoopbackAsync(
+        int port,
         CancellationToken cancellationToken)
     {
-        _paths.EnsureDirectories();
-        var result = await _commandRunner.RunAsync(
-            _powerShellPath,
-            [
-                "-NoProfile",
-                "-NonInteractive",
-                "-Command",
-                script
-            ],
-            _paths.DataDirectory,
-            ScriptTimeout,
-            cancellationToken);
-
-        if (result.Succeeded)
-        {
-            return;
-        }
-
-        var diagnostic = string.IsNullOrWhiteSpace(result.StandardError)
-            ? result.StandardOutput
-            : result.StandardError;
-        if (string.IsNullOrWhiteSpace(diagnostic))
-        {
-            diagnostic = $"PowerShell exit code {result.ExitCode.ToString(CultureInfo.InvariantCulture)}.";
-        }
-
-        throw new InvalidOperationException(
-            "Web proxy PAC ayarı güncellenemedi: " +
-            diagnostic.Trim().ReplaceLineEndings(" "));
-    }
-
-    private async Task<WebProxyStatusScriptResult> RunStatusScriptAsync(
-        string expectedPacUri,
-        CancellationToken cancellationToken)
-    {
-        _paths.EnsureDirectories();
-        var result = await _commandRunner.RunAsync(
-            _powerShellPath,
-            [
-                "-NoProfile",
-                "-NonInteractive",
-                "-Command",
-                BuildStatusScript(expectedPacUri)
-            ],
-            _paths.DataDirectory,
-            ScriptTimeout,
-            cancellationToken);
-
-        if (!result.Succeeded)
-        {
-            var diagnostic = string.IsNullOrWhiteSpace(result.StandardError)
-                ? result.StandardOutput
-                : result.StandardError;
-            throw new InvalidOperationException(
-                "Web proxy PAC durumu okunamadı: " +
-                (string.IsNullOrWhiteSpace(diagnostic)
-                    ? $"PowerShell exit code {result.ExitCode.ToString(CultureInfo.InvariantCulture)}."
-                    : diagnostic.Trim().ReplaceLineEndings(" ")));
-        }
-
+        using var client = new TcpClient();
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(1));
         try
         {
-            return JsonSerializer.Deserialize<WebProxyStatusScriptResult>(
-                    result.StandardOutput,
-                    StatusJsonOptions)
-                ?? new WebProxyStatusScriptResult();
+            await client.ConnectAsync(IPAddress.Loopback, port, timeout.Token);
+            return true;
         }
-        catch (JsonException exception)
+        catch (Exception exception)
+            when (exception is SocketException
+                || exception is OperationCanceledException
+                    && !cancellationToken.IsCancellationRequested)
         {
-            throw new InvalidOperationException(
-                "Web proxy PAC durumu okunamadı: PowerShell JSON çıktısı geçersiz.",
-                exception);
+            return false;
         }
     }
 
-    private string BuildApplyPacScript(string pacUri)
+    private void ApplyPacSetting(string pacUrl)
     {
-        return string.Join(Environment.NewLine, [
-            "$ErrorActionPreference = 'Stop'",
-            "$keyPath = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings'",
-            $"$statePath = '{QuotePowerShell(_paths.WebProxyStateFile)}'",
-            $"$pacUrl = '{QuotePowerShell(pacUri)}'",
-            $"$legacyPacPath = '{QuotePowerShell(GetLegacySharedPacFile())}'",
-            "$current = Get-ItemProperty -Path $keyPath",
-            "$previousAutoConfigUrl = $current.AutoConfigURL",
-            "$legacyPacUrl = ([System.Uri]$legacyPacPath).AbsoluteUri",
-            "if ($previousAutoConfigUrl -eq $pacUrl -or $previousAutoConfigUrl -eq $legacyPacUrl) {",
-            "    $previousAutoConfigUrl = $null",
-            "}",
-            "$state = [ordered]@{",
-            "    Owner = 'Astral'",
-            "    AppliedAutoConfigURL = $pacUrl",
-            "    PreviousAutoConfigURL = $previousAutoConfigUrl",
-            "}",
-            "$state | ConvertTo-Json -Depth 3 | Set-Content -LiteralPath $statePath -Encoding UTF8",
-            "Set-ItemProperty -Path $keyPath -Name AutoConfigURL -Value $pacUrl | Out-Null",
-            GetInternetSettingsRefreshScript()
-        ]);
+        var current = _internetSettings.GetAutoConfigUrl();
+        var state = ReadState();
+
+        // Yeniden uygulamada mevcut adres zaten Astral'ındır; kullanıcının asıl
+        // PAC adresi yalnız kayıtlı durumda bulunur ve korunmalıdır.
+        var previous = IsAstralPacUrl(current)
+            || state is not null && current == state.AppliedAutoConfigURL
+                ? state?.PreviousAutoConfigURL
+                : current;
+        if (IsAstralPacUrl(previous) || string.IsNullOrWhiteSpace(previous))
+        {
+            previous = null;
+        }
+
+        var temporaryPath = _paths.WebProxyStateFile + ".tmp";
+        File.WriteAllText(
+            temporaryPath,
+            JsonSerializer.Serialize(
+                new PacState("Astral", pacUrl, previous),
+                StateJsonOptions));
+        File.Move(temporaryPath, _paths.WebProxyStateFile, overwrite: true);
+        _internetSettings.SetAutoConfigUrl(pacUrl);
     }
 
-    private string BuildRestorePacScript()
+    private void RestorePacSetting()
     {
-        return string.Join(Environment.NewLine, [
-            "$ErrorActionPreference = 'Stop'",
-            "$keyPath = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings'",
-            $"$statePath = '{QuotePowerShell(_paths.WebProxyStateFile)}'",
-            "if (-not (Test-Path -LiteralPath $statePath)) { return }",
-            "$state = Get-Content -Raw -LiteralPath $statePath | ConvertFrom-Json",
-            "if ($state.Owner -ne 'Astral') { return }",
-            "$current = Get-ItemProperty -Path $keyPath",
-            "if ($current.AutoConfigURL -eq $state.AppliedAutoConfigURL) {",
-            "    if ($null -eq $state.PreviousAutoConfigURL -or [string]::IsNullOrWhiteSpace([string]$state.PreviousAutoConfigURL)) {",
-            "        Remove-ItemProperty -Path $keyPath -Name AutoConfigURL -ErrorAction SilentlyContinue",
-            "    } else {",
-            "        Set-ItemProperty -Path $keyPath -Name AutoConfigURL -Value ([string]$state.PreviousAutoConfigURL) | Out-Null",
-            "    }",
-            "}",
-            "Remove-Item -LiteralPath $statePath -Force -ErrorAction SilentlyContinue",
-            GetInternetSettingsRefreshScript()
-        ]);
+        var current = _internetSettings.GetAutoConfigUrl();
+        var state = ReadState();
+        if (IsAstralPacUrl(current)
+            || state is not null
+                && !string.IsNullOrWhiteSpace(current)
+                && current == state.AppliedAutoConfigURL)
+        {
+            _internetSettings.SetAutoConfigUrl(
+                IsAstralPacUrl(state?.PreviousAutoConfigURL)
+                    ? null
+                    : state?.PreviousAutoConfigURL);
+        }
+
+        if (File.Exists(_paths.WebProxyStateFile))
+        {
+            File.Delete(_paths.WebProxyStateFile);
+        }
     }
 
-    private static string GetInternetSettingsRefreshScript()
+    private PacState? ReadState()
     {
-        return string.Join(Environment.NewLine, [
-            "$signature = '[DllImport(\"wininet.dll\", SetLastError=true)] public static extern bool InternetSetOption(IntPtr hInternet, int dwOption, IntPtr lpBuffer, int dwBufferLength); [DllImport(\"user32.dll\", SetLastError=true, CharSet=CharSet.Auto)] public static extern IntPtr SendMessageTimeout(IntPtr hWnd, uint Msg, UIntPtr wParam, string lParam, uint fuFlags, uint uTimeout, out UIntPtr lpdwResult);'",
-            "$native = Add-Type -MemberDefinition $signature -Name AstralInternetSettings -Namespace Astral.Native -PassThru",
-            "[void]$native::InternetSetOption([IntPtr]::Zero, 39, [IntPtr]::Zero, 0)",
-            "[void]$native::InternetSetOption([IntPtr]::Zero, 37, [IntPtr]::Zero, 0)",
-            "$unused = [UIntPtr]::Zero",
-            "[void]$native::SendMessageTimeout([IntPtr]0xffff, 0x001A, [UIntPtr]::Zero, 'Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings', 2, 1000, [ref]$unused)"
-        ]);
+        try
+        {
+            if (!File.Exists(_paths.WebProxyStateFile))
+            {
+                return null;
+            }
+
+            var state = JsonSerializer.Deserialize<PacState>(
+                File.ReadAllText(_paths.WebProxyStateFile),
+                StateJsonOptions);
+            return state?.Owner == "Astral" ? state : null;
+        }
+        catch (Exception exception)
+            when (exception is JsonException or IOException or UnauthorizedAccessException)
+        {
+            _diagnostics.Warning(
+                "webProxy.state",
+                "PAC durum dosyası okunamadı.",
+                new Dictionary<string, string?>
+                {
+                    ["diagnostic"] = exception.Message
+                });
+            return null;
+        }
     }
 
-    private string BuildStatusScript(string expectedPacUri)
+    private bool IsAstralPacUrl(string? url)
     {
-        return string.Join(Environment.NewLine, [
-            "$ErrorActionPreference = 'Stop'",
-            "$keyPath = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings'",
-            $"$statePath = '{QuotePowerShell(_paths.WebProxyStateFile)}'",
-            $"$pacPath = '{QuotePowerShell(_paths.WebProxyPacFile)}'",
-            $"$expectedPacUrl = '{QuotePowerShell(expectedPacUri)}'",
-            "$current = Get-ItemProperty -Path $keyPath",
-            "$stateOwner = $null",
-            "$stateApplied = $null",
-            "$stateExists = Test-Path -LiteralPath $statePath",
-            "if ($stateExists) {",
-            "    $state = Get-Content -Raw -LiteralPath $statePath | ConvertFrom-Json",
-            "    $stateOwner = [string]$state.Owner",
-            "    $stateApplied = [string]$state.AppliedAutoConfigURL",
-            "}",
-            "[ordered]@{",
-            "    CurrentAutoConfigURL = [string]$current.AutoConfigURL",
-            "    ExpectedAutoConfigURL = $expectedPacUrl",
-            "    PacFileExists = [bool](Test-Path -LiteralPath $pacPath)",
-            "    StateFileExists = [bool]$stateExists",
-            "    StateOwner = $stateOwner",
-            "    StateAppliedAutoConfigURL = $stateApplied",
-            "} | ConvertTo-Json -Compress"
-        ]);
-    }
-
-    private static string QuotePowerShell(string value)
-    {
-        return value.Replace("'", "''", StringComparison.Ordinal);
+        // file:// adresleri v2.2.45 ve öncesinden kalmış olabilir.
+        return PacEndpoint.IsPacUrl(url)
+            || string.Equals(
+                url,
+                new Uri(_paths.WebProxyPacFile).AbsoluteUri,
+                StringComparison.OrdinalIgnoreCase)
+            || string.Equals(
+                url,
+                new Uri(GetLegacySharedPacFile()).AbsoluteUri,
+                StringComparison.OrdinalIgnoreCase);
     }
 
     private static int SelectAvailableProxyPort(int preferredPort)
@@ -1479,49 +1433,55 @@ public sealed class WindowsScopedWebProxyService : IScopedWebProxyService, IAsyn
             "astral-scoped.pac");
     }
 
-    private static int? TryReadProxyPortFromPac(string pacPath)
+    private async Task<string?> TryReadPacScriptAsync(CancellationToken cancellationToken)
     {
         try
         {
-            if (!File.Exists(pacPath))
-            {
-                return null;
-            }
-
-            var script = File.ReadAllText(pacPath);
-            const string marker = "PROXY 127.0.0.1:";
-            var markerIndex = script.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
-            if (markerIndex < 0)
-            {
-                return null;
-            }
-
-            var start = markerIndex + marker.Length;
-            var end = start;
-            while (end < script.Length && char.IsDigit(script[end]))
-            {
-                end++;
-            }
-
-            if (end == start)
-            {
-                return null;
-            }
-
-            return int.TryParse(
-                script[start..end],
-                NumberStyles.None,
-                CultureInfo.InvariantCulture,
-                out var port)
-                && port is > 0 and <= 65535
-                    ? port
-                    : null;
+            return File.Exists(_paths.WebProxyPacFile)
+                ? await File.ReadAllTextAsync(_paths.WebProxyPacFile, cancellationToken)
+                : null;
         }
         catch (Exception exception)
             when (exception is IOException or UnauthorizedAccessException)
         {
             return null;
         }
+    }
+
+    private static int? TryReadProxyPortFromPac(string? script)
+    {
+        if (script is null)
+        {
+            return null;
+        }
+
+        const string marker = "PROXY 127.0.0.1:";
+        var markerIndex = script.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
+        if (markerIndex < 0)
+        {
+            return null;
+        }
+
+        var start = markerIndex + marker.Length;
+        var end = start;
+        while (end < script.Length && char.IsDigit(script[end]))
+        {
+            end++;
+        }
+
+        if (end == start)
+        {
+            return null;
+        }
+
+        return int.TryParse(
+            script[start..end],
+            NumberStyles.None,
+            CultureInfo.InvariantCulture,
+            out var port)
+            && port is > 0 and <= 65535
+                ? port
+                : null;
     }
 
     private static string CreateStatusMessage(
@@ -1574,20 +1534,8 @@ public sealed class WindowsScopedWebProxyService : IScopedWebProxyService, IAsyn
         return "Scoped PAC doğrulanamadı: " + string.Join("; ", missing) + ".";
     }
 
-    private static string GetDefaultPowerShellPath()
-    {
-        return Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.System),
-            "WindowsPowerShell",
-            "v1.0",
-            "powershell.exe");
-    }
-
-    private sealed record WebProxyStatusScriptResult(
-        string? CurrentAutoConfigURL = null,
-        string? ExpectedAutoConfigURL = null,
-        bool? PacFileExists = null,
-        bool? StateFileExists = null,
-        string? StateOwner = null,
-        string? StateAppliedAutoConfigURL = null);
+    private sealed record PacState(
+        string? Owner = null,
+        string? AppliedAutoConfigURL = null,
+        string? PreviousAutoConfigURL = null);
 }

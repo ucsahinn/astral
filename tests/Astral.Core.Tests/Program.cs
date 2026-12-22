@@ -60,6 +60,14 @@ var tests = new (string Name, Func<Task> Run)[]
     ("Web proxy kanıtı doğrulanan hedef kimliklerini tanıya yazar", ScopedWebProxyProofWritesVerifiedTargetIdsAsync),
     ("Web proxy kanıtı toplu hedeflerde seri beklemeye dönmez", ScopedWebProxyProofKeepsBoundedParallelismAsync),
     ("Web proxy kanıtı gecikmeli hedefleri paralel ölçer", ScopedWebProxyProofRunsDelayedTargetsInParallelAsync),
+    ("Web proxy kullanıcının önceki PAC adresini yeniden uygulamada korur", ScopedWebProxyPreservesUserPacAcrossReapplyAsync),
+    ("Web proxy eski ve bozuk PAC durumunu temizler", ScopedWebProxyClearsLegacyAndCorruptPacStateAsync),
+    ("PAC uç noktası yalnız doğrudan loopback isteğini yanıtlar", PacEndpointServesOnlyDirectLoopbackRequestsAsync),
+    ("Web proxy düz HTTP bağlantısını tek istekle sınırlar", HttpConnectionHeaderForcesSingleRequestAsync),
+    ("Web proxy yanıtsız adreste takılmaz", StaggeredConnectorSkipsUnresponsiveAddressAsync),
+    ("Web proxy DNS önbelleği TTL süresine uyar", ExpiringAddressCacheHonorsTimeToLiveAsync),
+    ("Web proxy half-close sonrası yanıtı iletir", IdleTimeoutStreamRelayDeliversReplyAfterHalfCloseAsync),
+    ("Süreç günlüğü eşzamanlı yazımda satır kaybetmez ve büyüyünce döner", ProcessLauncherKeepsEveryLineFromConcurrentWritersAsync),
     ("Discord kapsamı parametresiz çağrıda sadece uygulamayı içerir", DiscordScopeDefaultsToAppOnlyAsync),
     ("Eski web kapsamı çağrısı tarayıcıları profile eklemez", DiscordScopeDoesNotIncludeBrowsersWhenLegacyFlagIsEnabledAsync),
     ("Web kapsamı PATH üzerindeki sahte tarayıcıları kapsama almaz", DiscordScopeIgnoresPathSpoofedBrowsersAsync),
@@ -190,6 +198,21 @@ var tests = new (string Name, Func<Task> Run)[]
     ("Tanılama özeti son bilgi durumunu gecikmeli yazar", DiagnosticsFlushesDebouncedSummaryAsync)
 };
 
+// "--shard 1/4" testlerin dörtte birini koşar; paket ayrı süreçlerde paralel
+// çalıştırılabilir. Argümansız çağrı her zaman bütün testleri koşar.
+if (args is ["--shard", var shard])
+{
+    var shardParts = shard.Split('/');
+    var shardIndex = int.Parse(shardParts[0], CultureInfo.InvariantCulture);
+    var shardCount = int.Parse(shardParts[1], CultureInfo.InvariantCulture);
+    if (shardIndex < 1 || shardIndex > shardCount)
+    {
+        throw new ArgumentException("Geçersiz shard: " + shard);
+    }
+
+    tests = tests.Where((_, index) => index % shardCount == shardIndex - 1).ToArray();
+}
+
 var failures = new List<string>();
 
 foreach (var test in tests)
@@ -264,6 +287,7 @@ static Task ReleaseProjectsUseSameVersionAsync()
 static Task WebProxyEndpointPolicyRejectsUnsafePortsAndAddressesAsync()
 {
     Assert(WebProxyEndpointPolicy.IsAllowedPort("CONNECT", 443));
+    Assert(WebProxyEndpointPolicy.IsAllowedPort("CONNECT", 8443));
     Assert(WebProxyEndpointPolicy.IsAllowedPort("GET", 80));
     Assert(!WebProxyEndpointPolicy.IsAllowedPort("CONNECT", 22));
     Assert(!WebProxyEndpointPolicy.IsAllowedPort("GET", 8080));
@@ -1335,7 +1359,10 @@ static Task ProxyPacRoutesOnlySelectedDomainsAsync()
 
     Assert(script.Contains("PROXY 127.0.0.1:18088", StringComparison.Ordinal));
     Assert(script.Contains("DIRECT", StringComparison.Ordinal));
-    Assert(script.Contains("dnsDomainIs(host, \"wattpad.com\")", StringComparison.Ordinal));
+    Assert(script.Contains("host == \"wattpad.com\"", StringComparison.Ordinal));
+    Assert(script.Contains("dnsDomainIs(host, \".wattpad.com\")", StringComparison.Ordinal));
+    // Noktasız kalıp "evilwattpad.com" gibi benzer adları da yakalar.
+    Assert(!script.Contains("dnsDomainIs(host, \"wattpad.com\")", StringComparison.Ordinal));
     Assert(script.Contains("shExpMatch(host, \"*.blogspot.com\")", StringComparison.Ordinal));
     Assert(!script.Contains("chrome.exe", StringComparison.OrdinalIgnoreCase));
     Assert(!script.Contains("discord.com", StringComparison.OrdinalIgnoreCase));
@@ -1383,17 +1410,17 @@ static async Task ScopedWebProxyUsesFallbackPortWhenPreferredPortIsBusyAsync()
     var preferredPort = ReserveTcpPort();
     using var listener = new TcpListener(IPAddress.Loopback, preferredPort);
     listener.Start();
-    var runner = new RecordingCommandRunner();
+    var settings = new FakeInternetSettings();
     var process = new FakeManagedProcess();
     var launcher = new FakeProcessLauncher(process, logLines: []);
     var verifiedExecutable = string.Empty;
     var bundleExtractionDirectory = Path.Combine(root, "protected", "bundle");
     var service = new WindowsScopedWebProxyService(
         paths,
-        runner,
+        settings,
         launcher,
         Path.Combine(root, "Astral.WebProxy.exe"),
-        powerShellPath: "powershell.exe",
+        proxyListenTimeout: TimeSpan.Zero,
         preferredProxyPort: preferredPort,
         executableTrustVerifier: path => verifiedExecutable = path,
         bundleExtractionBaseDirectory: bundleExtractionDirectory);
@@ -1416,7 +1443,7 @@ static async Task ScopedWebProxyUsesFallbackPortWhenPreferredPortIsBusyAsync()
         Assert(pacScript.Contains(
             $"PROXY 127.0.0.1:{selectedPort.ToString(CultureInfo.InvariantCulture)}",
             StringComparison.Ordinal));
-        Assert(runner.Commands.Count == 1);
+        Assert(settings.Url == PacEndpoint.CreateUrl(selectedPort, pacScript));
         Assert(verifiedExecutable == Path.Combine(root, "Astral.WebProxy.exe"));
         Assert(Directory.Exists(bundleExtractionDirectory));
         Assert(launcher.LastEnvironment[
@@ -1436,38 +1463,16 @@ static async Task ScopedWebProxyEnsureReappliesMissingPacScopeAsync()
     var paths = new AppPaths(
         Path.Combine(root, "local"),
         Path.Combine(root, "shared"));
-    var expectedPacUri = new Uri(paths.WebProxyPacFile).AbsoluteUri;
-    var missingPacStatus = JsonSerializer.Serialize(new
-    {
-        CurrentAutoConfigURL = "",
-        ExpectedAutoConfigURL = expectedPacUri,
-        PacFileExists = false,
-        StateFileExists = false,
-        StateOwner = "",
-        StateAppliedAutoConfigURL = ""
-    });
-    var healthyPacStatus = JsonSerializer.Serialize(new
-    {
-        CurrentAutoConfigURL = expectedPacUri,
-        ExpectedAutoConfigURL = expectedPacUri,
-        PacFileExists = true,
-        StateFileExists = true,
-        StateOwner = "Astral",
-        StateAppliedAutoConfigURL = expectedPacUri
-    });
-    var runner = new SequencedCommandRunner(
-        new CommandResult(0, missingPacStatus, string.Empty),
-        new CommandResult(0, string.Empty, string.Empty),
-        new CommandResult(0, healthyPacStatus, string.Empty));
+    var settings = new FakeInternetSettings();
     var process = new FakeManagedProcess();
     var launcher = new FakeProcessLauncher(process, logLines: []);
     var webProxyExecutable = Path.Combine(root, "Astral.WebProxy.exe");
     var service = new WindowsScopedWebProxyService(
         paths,
-        runner,
+        settings,
         launcher,
         webProxyExecutable,
-        powerShellPath: "powershell.exe");
+        proxyListenTimeout: TimeSpan.Zero);
     File.WriteAllText(webProxyExecutable, "proxy");
     var plan = CreateWebProxyRoutingPlan(root);
 
@@ -1481,16 +1486,8 @@ static async Task ScopedWebProxyEnsureReappliesMissingPacScopeAsync()
         Assert(status.IsApplied);
         Assert(status.ProxyPort is > 0 and <= 65535);
         Assert(File.Exists(paths.WebProxyPacFile));
-        Assert(runner.Commands.Count == 3);
-        Assert(runner.Commands[0].Contains(
-            "CurrentAutoConfigURL",
-            StringComparison.Ordinal));
-        Assert(runner.Commands[1].Contains(
-            "Set-ItemProperty",
-            StringComparison.Ordinal));
-        Assert(runner.Commands[2].Contains(
-            "CurrentAutoConfigURL",
-            StringComparison.Ordinal));
+        Assert(settings.Url == status.ExpectedAutoConfigUrl);
+        Assert(settings.Url!.StartsWith("http://127.0.0.1:", StringComparison.Ordinal));
     }
     finally
     {
@@ -1503,14 +1500,14 @@ static async Task ScopedWebProxyRejectsExitedProcessBeforeApplyingPacAsync()
 {
     var root = CreateTemporaryDirectory();
     var paths = new AppPaths(root);
-    var runner = new RecordingCommandRunner();
+    var settings = new FakeInternetSettings();
     var process = new FakeManagedProcess(initialHasExited: true);
     var service = new WindowsScopedWebProxyService(
         paths,
-        runner,
+        settings,
         new FakeProcessLauncher(process, logLines: []),
         Path.Combine(root, "Astral.WebProxy.exe"),
-        powerShellPath: "powershell.exe");
+        proxyListenTimeout: TimeSpan.Zero);
     File.WriteAllText(Path.Combine(root, "Astral.WebProxy.exe"), "proxy");
     var plan = CreateWebProxyRoutingPlan(root);
 
@@ -1522,7 +1519,7 @@ static async Task ScopedWebProxyRejectsExitedProcessBeforeApplyingPacAsync()
         Assert(exception.Message.Contains(
             "yerel web proxy başlatılamadı",
             StringComparison.OrdinalIgnoreCase));
-        Assert(runner.Commands.Count == 0);
+        Assert(settings.WriteCount == 0);
         Assert(process.StopCount == 1);
     }
     finally
@@ -1536,30 +1533,18 @@ static async Task ScopedWebProxyProofRequiresEverySelectedWebTargetAsync()
 {
     var root = CreateTemporaryDirectory();
     var paths = new AppPaths(root);
-    var expectedPacUri = new Uri(paths.WebProxyPacFile).AbsoluteUri;
-    var healthyPacStatus = JsonSerializer.Serialize(new
-    {
-        CurrentAutoConfigURL = expectedPacUri,
-        ExpectedAutoConfigURL = expectedPacUri,
-        PacFileExists = true,
-        StateFileExists = true,
-        StateOwner = "Astral",
-        StateAppliedAutoConfigURL = expectedPacUri
-    });
-    var runner = new SequencedCommandRunner(
-        new CommandResult(0, string.Empty, string.Empty),
-        new CommandResult(0, healthyPacStatus, string.Empty));
+    var settings = new FakeInternetSettings();
     var launcher = new ConnectProofProcessLauncher(host =>
         host.EndsWith("wattpad.com", StringComparison.OrdinalIgnoreCase));
     var webProxyExecutable = Path.Combine(root, "Astral.WebProxy.exe");
     var service = new WindowsScopedWebProxyService(
         paths,
-        runner,
+        settings,
         launcher,
         webProxyExecutable,
         targetHttpsProofVerifier: static (_, _, _) =>
             Task.FromResult<int?>(204),
-        powerShellPath: "powershell.exe",
+        proxyListenTimeout: TimeSpan.Zero,
         preferredProxyPort: ReserveTcpPort());
     File.WriteAllText(webProxyExecutable, "proxy");
 
@@ -1599,27 +1584,15 @@ static async Task ScopedWebProxyProofRejectsConnectOnlyFalsePositiveAsync()
 {
     var root = CreateTemporaryDirectory();
     var paths = new AppPaths(root);
-    var expectedPacUri = new Uri(paths.WebProxyPacFile).AbsoluteUri;
-    var healthyPacStatus = JsonSerializer.Serialize(new
-    {
-        CurrentAutoConfigURL = expectedPacUri,
-        ExpectedAutoConfigURL = expectedPacUri,
-        PacFileExists = true,
-        StateFileExists = true,
-        StateOwner = "Astral",
-        StateAppliedAutoConfigURL = expectedPacUri
-    });
-    var runner = new SequencedCommandRunner(
-        new CommandResult(0, string.Empty, string.Empty),
-        new CommandResult(0, healthyPacStatus, string.Empty));
+    var settings = new FakeInternetSettings();
     var launcher = new ConnectProofProcessLauncher(_ => true);
     var webProxyExecutable = Path.Combine(root, "Astral.WebProxy.exe");
     var service = new WindowsScopedWebProxyService(
         paths,
-        runner,
+        settings,
         launcher,
         webProxyExecutable,
-        powerShellPath: "powershell.exe",
+        proxyListenTimeout: TimeSpan.Zero,
         preferredProxyPort: ReserveTcpPort());
     File.WriteAllText(webProxyExecutable, "proxy");
 
@@ -1655,29 +1628,17 @@ static async Task ScopedWebProxyProofWritesVerifiedTargetIdsAsync()
 {
     var root = CreateTemporaryDirectory();
     var paths = new AppPaths(root);
-    var expectedPacUri = new Uri(paths.WebProxyPacFile).AbsoluteUri;
-    var healthyPacStatus = JsonSerializer.Serialize(new
-    {
-        CurrentAutoConfigURL = expectedPacUri,
-        ExpectedAutoConfigURL = expectedPacUri,
-        PacFileExists = true,
-        StateFileExists = true,
-        StateOwner = "Astral",
-        StateAppliedAutoConfigURL = expectedPacUri
-    });
-    var runner = new SequencedCommandRunner(
-        new CommandResult(0, string.Empty, string.Empty),
-        new CommandResult(0, healthyPacStatus, string.Empty));
+    var settings = new FakeInternetSettings();
     var launcher = new ConnectProofProcessLauncher(_ => true);
     var webProxyExecutable = Path.Combine(root, "Astral.WebProxy.exe");
     var service = new WindowsScopedWebProxyService(
         paths,
-        runner,
+        settings,
         launcher,
         webProxyExecutable,
         targetHttpsProofVerifier: static (_, _, _) =>
             Task.FromResult<int?>(204),
-        powerShellPath: "powershell.exe",
+        proxyListenTimeout: TimeSpan.Zero,
         preferredProxyPort: ReserveTcpPort());
     File.WriteAllText(webProxyExecutable, "proxy");
 
@@ -1727,31 +1688,19 @@ static async Task ScopedWebProxyProofRunsDelayedTargetsInParallelAsync()
 {
     var root = CreateTemporaryDirectory();
     var paths = new AppPaths(root);
-    var expectedPacUri = new Uri(paths.WebProxyPacFile).AbsoluteUri;
-    var healthyPacStatus = JsonSerializer.Serialize(new
-    {
-        CurrentAutoConfigURL = expectedPacUri,
-        ExpectedAutoConfigURL = expectedPacUri,
-        PacFileExists = true,
-        StateFileExists = true,
-        StateOwner = "Astral",
-        StateAppliedAutoConfigURL = expectedPacUri
-    });
-    var runner = new SequencedCommandRunner(
-        new CommandResult(0, string.Empty, string.Empty),
-        new CommandResult(0, healthyPacStatus, string.Empty));
+    var settings = new FakeInternetSettings();
     var launcher = new ConnectProofProcessLauncher(
         _ => true,
         TimeSpan.FromMilliseconds(250));
     var webProxyExecutable = Path.Combine(root, "Astral.WebProxy.exe");
     var service = new WindowsScopedWebProxyService(
         paths,
-        runner,
+        settings,
         launcher,
         webProxyExecutable,
         targetHttpsProofVerifier: static (_, _, _) =>
             Task.FromResult<int?>(204),
-        powerShellPath: "powershell.exe",
+        proxyListenTimeout: TimeSpan.Zero,
         preferredProxyPort: ReserveTcpPort());
     File.WriteAllText(webProxyExecutable, "proxy");
 
@@ -1786,6 +1735,253 @@ static async Task ScopedWebProxyProofRunsDelayedTargetsInParallelAsync()
     {
         await service.ClearAsync(CancellationToken.None);
         await launcher.DisposeAsync();
+        Directory.Delete(root, recursive: true);
+    }
+}
+
+static async Task ScopedWebProxyPreservesUserPacAcrossReapplyAsync()
+{
+    const string corporatePac = "https://corp.example/proxy.pac";
+    var root = CreateTemporaryDirectory();
+    var paths = new AppPaths(Path.Combine(root, "local"), Path.Combine(root, "shared"));
+    var settings = new FakeInternetSettings { Url = corporatePac };
+    var webProxyExecutable = Path.Combine(root, "Astral.WebProxy.exe");
+    File.WriteAllText(webProxyExecutable, "proxy");
+    await using var launcher = new ConnectProofProcessLauncher(_ => true);
+    WindowsScopedWebProxyService CreateService() => new(
+        paths,
+        settings,
+        launcher,
+        webProxyExecutable,
+        preferredProxyPort: ReserveTcpPort(),
+        proxyListenTimeout: TimeSpan.Zero);
+    var plan = CreateWebProxyRoutingPlan(root);
+
+    try
+    {
+        var service = CreateService();
+        await service.ApplyAsync(plan, progress: null, CancellationToken.None);
+        await service.ApplyAsync(plan, progress: null, CancellationToken.None);
+        Assert(PacEndpoint.IsPacUrl(settings.Url));
+
+        // Çökme sonrası yeni oturum da asıl adresi geri yükler.
+        await CreateService().ClearAsync(CancellationToken.None);
+        Assert(settings.Url == corporatePac);
+        Assert(!File.Exists(paths.WebProxyStateFile));
+
+        // Başka bir program ayarı değiştirdiyse ona dokunulmaz.
+        await service.ApplyAsync(plan, progress: null, CancellationToken.None);
+        settings.Url = "https://other.example/new.pac";
+        await service.ClearAsync(CancellationToken.None);
+        Assert(settings.Url == "https://other.example/new.pac");
+    }
+    finally
+    {
+        Directory.Delete(root, recursive: true);
+    }
+}
+
+static async Task ScopedWebProxyClearsLegacyAndCorruptPacStateAsync()
+{
+    var root = CreateTemporaryDirectory();
+    var paths = new AppPaths(Path.Combine(root, "local"), Path.Combine(root, "shared"));
+    paths.EnsureDirectories();
+    var settings = new FakeInternetSettings
+    {
+        Url = new Uri(paths.WebProxyPacFile).AbsoluteUri
+    };
+    var service = new WindowsScopedWebProxyService(
+        paths,
+        settings,
+        new FakeProcessLauncher(new FakeManagedProcess(), logLines: []),
+        Path.Combine(root, "Astral.WebProxy.exe"),
+        proxyListenTimeout: TimeSpan.Zero);
+    File.WriteAllText(paths.WebProxyStateFile, "{ bozuk");
+
+    try
+    {
+        await service.ClearAsync(CancellationToken.None);
+        Assert(settings.Url is null);
+        Assert(!File.Exists(paths.WebProxyStateFile));
+    }
+    finally
+    {
+        Directory.Delete(root, recursive: true);
+    }
+}
+
+static Task PacEndpointServesOnlyDirectLoopbackRequestsAsync()
+{
+    const string script = "function FindProxyForURL(url, host) { return \"DIRECT\"; }";
+    string Respond(params string[] headers) =>
+        Encoding.UTF8.GetString(PacEndpoint.CreateResponse(headers, 18088, script));
+
+    Assert(Respond("Host: 127.0.0.1:18088").StartsWith("HTTP/1.1 200", StringComparison.Ordinal));
+    Assert(Respond("Host: 127.0.0.1:18088").EndsWith(script, StringComparison.Ordinal));
+    Assert(Respond("Host: 127.0.0.1:18088", "Sec-Fetch-Site: none")
+        .StartsWith("HTTP/1.1 200", StringComparison.Ordinal));
+    foreach (var headers in new string[][]
+    {
+        [],
+        ["Host: evil.example:18088"],
+        ["Host: 127.0.0.1:18088", "Host: evil.example"],
+        ["Host: 127.0.0.1:18088", "Sec-Fetch-Site: cross-site"],
+        ["Host: 127.0.0.1:18088", "Referer: https://evil.example/"]
+    })
+    {
+        var response = Respond(headers);
+        Assert(response.StartsWith("HTTP/1.1 403", StringComparison.Ordinal));
+        Assert(!response.Contains("FindProxyForURL", StringComparison.Ordinal));
+    }
+
+    Assert(PacEndpoint.IsPacRequest("GET", "/proxy.pac?v=1"));
+    Assert(!PacEndpoint.IsPacRequest("GET", "http://example.com/proxy.pac"));
+    Assert(PacEndpoint.CreateUrl(18088, script) != PacEndpoint.CreateUrl(18088, script + " "));
+    Assert(!PacEndpoint.IsPacUrl("https://corp.example/proxy.pac?v=1"));
+    return Task.CompletedTask;
+}
+
+static Task HttpConnectionHeaderForcesSingleRequestAsync()
+{
+    var rewritten = Encoding.Latin1.GetString(HttpConnectionHeader.ForceClose(
+        Encoding.Latin1.GetBytes(
+            "GET http://a.test/ HTTP/1.1\r\nHost: a.test\r\nProxy-Connection: keep-alive\r\nX: \u00e7\r\n\r\n")));
+    Assert(rewritten ==
+        "GET http://a.test/ HTTP/1.1\r\nHost: a.test\r\nX: \u00e7\r\nConnection: close\r\n\r\n");
+    var upgrade = Encoding.Latin1.GetBytes(
+        "GET / HTTP/1.1\r\nHost: a.test\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n");
+    Assert(HttpConnectionHeader.ForceClose(upgrade).SequenceEqual(upgrade));
+    return Task.CompletedTask;
+}
+
+static async Task StaggeredConnectorSkipsUnresponsiveAddressAsync()
+{
+    var started = Stopwatch.StartNew();
+    using var connection = await StaggeredConnector.ConnectAsync<string, MemoryStream>(
+        ["dead", "refused", "alive"],
+        async (candidate, token) =>
+        {
+            if (candidate == "dead")
+            {
+                await Task.Delay(Timeout.Infinite, token);
+            }
+
+            return candidate == "alive"
+                ? new MemoryStream()
+                : throw new IOException(candidate);
+        },
+        TimeSpan.FromMilliseconds(50),
+        CancellationToken.None);
+    Assert(started.Elapsed < TimeSpan.FromSeconds(3));
+
+    await AssertThrowsAsync<IOException>(() => StaggeredConnector.ConnectAsync<string, MemoryStream>(
+        ["a", "b"],
+        (candidate, _) => Task.FromException<MemoryStream>(new IOException(candidate)),
+        TimeSpan.FromMilliseconds(10),
+        CancellationToken.None));
+}
+
+static Task ExpiringAddressCacheHonorsTimeToLiveAsync()
+{
+    var clock = new ManualTimeProvider();
+    var cache = new ExpiringAddressCache(clock);
+    cache.Set("a.test", [IPAddress.Parse("1.1.1.1")], TimeSpan.FromSeconds(60));
+    cache.Set("failed.test", [], TimeSpan.FromHours(1));
+    Assert(cache.TryGet("A.TEST", out var addresses) && addresses.Count == 1);
+    clock.Advance(TimeSpan.FromSeconds(4));
+    Assert(!cache.TryGet("failed.test", out _));
+    Assert(cache.TryGet("a.test", out _));
+    clock.Advance(TimeSpan.FromSeconds(60));
+    Assert(!cache.TryGet("a.test", out _));
+    return Task.CompletedTask;
+}
+
+static async Task IdleTimeoutStreamRelayDeliversReplyAfterHalfCloseAsync()
+{
+    static async Task<(TcpClient Outer, TcpClient Inner)> CreatePairAsync()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var outer = new TcpClient();
+        var accept = listener.AcceptTcpClientAsync();
+        await outer.ConnectAsync((IPEndPoint)listener.LocalEndpoint);
+        return (outer, await accept);
+    }
+
+    var (client, proxyClientSide) = await CreatePairAsync();
+    var (server, proxyServerSide) = await CreatePairAsync();
+    using (client)
+    using (proxyClientSide)
+    using (server)
+    using (proxyServerSide)
+    {
+        // TcpClient.GetStream, Shutdown sonrasında çağrılamaz.
+        var clientStream = client.GetStream();
+        var relay = IdleTimeoutStreamRelay.RelayAsync(
+            proxyClientSide.GetStream(),
+            proxyServerSide.GetStream(),
+            TimeSpan.FromSeconds(5),
+            CancellationToken.None);
+        await clientStream.WriteAsync("istek"u8.ToArray());
+        client.Client.Shutdown(SocketShutdown.Send);
+
+        using var serverReader = new StreamReader(server.GetStream());
+        Assert(await serverReader.ReadToEndAsync().WaitAsync(TimeSpan.FromSeconds(3)) == "istek");
+        await Task.Delay(100);
+        await server.Client.SendAsync("yanit"u8.ToArray());
+        server.Client.Shutdown(SocketShutdown.Send);
+
+        // Relay iki yönü de bitirince vekil uçları kapatmak çağıranın işidir.
+        await relay.WaitAsync(TimeSpan.FromSeconds(3));
+        proxyClientSide.Client.Shutdown(SocketShutdown.Send);
+        using var clientReader = new StreamReader(clientStream);
+        Assert(await clientReader.ReadToEndAsync().WaitAsync(TimeSpan.FromSeconds(3)) == "yanit");
+    }
+}
+
+static async Task ProcessLauncherKeepsEveryLineFromConcurrentWritersAsync()
+{
+    var root = CreateTemporaryDirectory();
+    var logPath = Path.Combine(root, "tunnel.log");
+    var shell = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.System),
+        "cmd.exe");
+    try
+    {
+        await File.WriteAllTextAsync(logPath, new string('x', (int)ProcessLauncher.MaxLogBytes + 1));
+        var launcher = new ProcessLauncher();
+        string[] names = ["birinci", "ikinci"];
+        var processes = names
+            .Select(name => launcher.Start(
+                shell,
+                ["/d", "/c", $"for /l %i in (1,1,150) do @echo {name}-%i-son"],
+                root,
+                logPath))
+            .ToArray();
+        for (var index = 0; index < 200 && !processes.All(process => process.HasExited); index++)
+        {
+            await Task.Delay(50);
+        }
+
+        foreach (var process in processes)
+        {
+            await process.DisposeAsync();
+        }
+
+        var text = await File.ReadAllTextAsync(logPath);
+        foreach (var name in names)
+        {
+            for (var index = 1; index <= 150; index++)
+            {
+                Assert(text.Contains($"{name}-{index}-son", StringComparison.Ordinal));
+            }
+        }
+
+        Assert(File.Exists(logPath + ".1"));
+        Assert(new FileInfo(logPath).Length < ProcessLauncher.MaxLogBytes);
+    }
+    finally
+    {
         Directory.Delete(root, recursive: true);
     }
 }
@@ -9973,28 +10169,28 @@ file sealed class RecordingCommandRunner(CommandResult? result = null) : IComman
     }
 }
 
-file sealed class SequencedCommandRunner(params CommandResult[] results) : ICommandRunner
+file sealed class FakeInternetSettings : IInternetSettings
 {
-    private int _index;
+    public string? Url { get; set; }
 
-    public List<string> Commands { get; } = [];
+    public int WriteCount { get; private set; }
 
-    public Task<CommandResult> RunAsync(
-        string executable,
-        IReadOnlyList<string> arguments,
-        string workingDirectory,
-        TimeSpan timeout,
-        CancellationToken cancellationToken)
+    public string? GetAutoConfigUrl() => Url;
+
+    public void SetAutoConfigUrl(string? url)
     {
-        cancellationToken.ThrowIfCancellationRequested();
-        Commands.Add(string.Join(" ", arguments));
-        if (_index >= results.Length)
-        {
-            return Task.FromResult(new CommandResult(0, string.Empty, string.Empty));
-        }
-
-        return Task.FromResult(results[_index++]);
+        WriteCount++;
+        Url = string.IsNullOrWhiteSpace(url) ? null : url;
     }
+}
+
+file sealed class ManualTimeProvider : TimeProvider
+{
+    private DateTimeOffset _now = DateTimeOffset.UnixEpoch;
+
+    public void Advance(TimeSpan duration) => _now += duration;
+
+    public override DateTimeOffset GetUtcNow() => _now;
 }
 
 file sealed class ConnectProofProcessLauncher(

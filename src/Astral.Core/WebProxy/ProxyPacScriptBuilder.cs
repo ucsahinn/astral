@@ -25,6 +25,7 @@ public static class ProxyPacScriptBuilder
         var builder = new StringBuilder();
         builder.AppendLine("function FindProxyForURL(url, host) {");
         builder.AppendLine("  host = host.toLowerCase();");
+        builder.AppendLine("  if (host.charAt(host.length - 1) == \".\") host = host.substring(0, host.length - 1);");
 
         foreach (var pattern in orderedPatterns)
         {
@@ -38,7 +39,7 @@ public static class ProxyPacScriptBuilder
             {
                 builder.AppendLine(
                     CultureInfo.InvariantCulture,
-                    $"  if (host == \"{pattern.Value}\" || dnsDomainIs(host, \"{pattern.Value}\")) return \"{proxy}\";");
+                    $"  if (host == \"{pattern.Value}\") return \"{proxy}\";");
                 builder.AppendLine(
                     CultureInfo.InvariantCulture,
                     $"  if (dnsDomainIs(host, \".{pattern.Value}\")) return \"{proxy}\";");
