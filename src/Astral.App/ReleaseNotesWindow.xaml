@@ -145,7 +145,7 @@
                                 <TextBlock FontSize="13"
                                            LineHeight="22"
                                            TextWrapping="Wrap"
-                                           Text="&#x2022; Güncelleme yarıda kesilirse uygulama dosyaları eksik kalmaz." />
+                                           Text="&#x2022; Bundan sonraki güncellemeler yarıda kesilirse uygulama dosyaları eksik kalmaz." />
                                 <TextBlock FontSize="13"
                                            LineHeight="22"
                                            TextWrapping="Wrap"
@@ -173,7 +173,7 @@
                                            FontSize="13"
                                            LineHeight="21"
                                            TextWrapping="Wrap"
-                                           Text="Bağımlılık yükseltmesi öncesindeki HTTP 429 koşuları bağlantı başarısı kanıtı değildir. Servis erişimi, üçüncü taraf kayıt sınırları ve yerel ağ koşullarına bağlı kalabilir." />
+                                           Text="Windows açılışında başlatma açıksa Astral izin penceresi olmadan yönetici yetkisiyle açılır; klasörü yalnız yöneticilerin yazabildiği bir yerde tutun. Servis erişimi, üçüncü taraf kayıt sınırları ve yerel ağ koşullarına bağlı kalabilir." />
                             </StackPanel>
                         </Border>
 
