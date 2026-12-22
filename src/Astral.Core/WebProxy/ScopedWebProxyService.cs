@@ -5,6 +5,7 @@ using Astral.Core.Targets;
 using System.Diagnostics;
 using System.Globalization;
 using System.Net;
+using System.Net.NetworkInformation;
 using System.Net.Security;
 using System.Net.Sockets;
 using System.Security.Authentication;
@@ -15,6 +16,13 @@ namespace Astral.Core.WebProxy;
 
 public interface IScopedWebProxyService
 {
+    /// <summary>Proxy süreci Astral kapatmadan sonlandığında tetiklenir.</summary>
+    event EventHandler? ProxyExited
+    {
+        add { }
+        remove { }
+    }
+
     Task ApplyAsync(
         RoutingPlan routingPlan,
         IProgress<string>? progress,
@@ -252,6 +260,8 @@ public sealed class WindowsScopedWebProxyService : IScopedWebProxyService, IAsyn
     private static readonly TimeSpan ProcessStartupValidationDelay =
         TimeSpan.FromMilliseconds(450);
     private static readonly TimeSpan DefaultProxyListenTimeout = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan UnreachablePortTimeout = TimeSpan.FromSeconds(3);
+    private const int MaxProxyPortAttempts = 3;
     private static readonly JsonSerializerOptions StateJsonOptions = new()
     {
         PropertyNameCaseInsensitive = true,
@@ -286,6 +296,8 @@ public sealed class WindowsScopedWebProxyService : IScopedWebProxyService, IAsyn
     private readonly string _webProxyExecutable;
     private readonly IAstralDiagnostics _diagnostics;
     private readonly TimeSpan _proxyListenTimeout;
+    private readonly Func<int, CancellationToken, Task<bool>> _loopbackProbe =
+        CanConnectLoopbackAsync;
     private readonly int _preferredProxyPort;
     private readonly Action<string>? _executableTrustVerifier;
     private readonly Func<Stream, string, CancellationToken, Task<int?>>
@@ -293,6 +305,8 @@ public sealed class WindowsScopedWebProxyService : IScopedWebProxyService, IAsyn
     private readonly bool _deleteExecutableDirectoryOnDispose;
     private readonly string? _bundleExtractionBaseDirectory;
     private IManagedProcess? _proxyProcess;
+
+    public event EventHandler? ProxyExited;
 
     public WindowsScopedWebProxyService(
         AppPaths paths,
@@ -378,45 +392,70 @@ public sealed class WindowsScopedWebProxyService : IScopedWebProxyService, IAsyn
                 });
         }
 
-        var pacScript = ProxyPacScriptBuilder.Build(
-            routingPlan.ProxyRules,
-            "127.0.0.1",
-            proxyPort);
-        await File.WriteAllTextAsync(_paths.WebProxyPacFile, pacScript, cancellationToken);
-        var pacUrl = PacEndpoint.CreateUrl(proxyPort, pacScript);
+        string pacUrl;
+        for (var attempt = 1; ; attempt++)
+        {
+            var pacScript = ProxyPacScriptBuilder.Build(
+                routingPlan.ProxyRules,
+                "127.0.0.1",
+                proxyPort);
+            await File.WriteAllTextAsync(_paths.WebProxyPacFile, pacScript, cancellationToken);
+            pacUrl = PacEndpoint.CreateUrl(proxyPort, pacScript);
 
-        var arguments = new List<string>
-        {
-            "--port",
-            proxyPort.ToString(CultureInfo.InvariantCulture)
-        };
-        foreach (var rule in routingPlan.ProxyRules)
-        {
-            arguments.Add("--allow");
-            arguments.Add(rule.Pattern);
+            var arguments = new List<string>
+            {
+                "--port",
+                proxyPort.ToString(CultureInfo.InvariantCulture)
+            };
+            foreach (var rule in routingPlan.ProxyRules)
+            {
+                arguments.Add("--allow");
+                arguments.Add(rule.Pattern);
+            }
+
+            _executableTrustVerifier?.Invoke(_webProxyExecutable);
+            if (_bundleExtractionBaseDirectory is null)
+            {
+                _proxyProcess = _processLauncher.Start(
+                    _webProxyExecutable,
+                    arguments,
+                    Path.GetDirectoryName(_webProxyExecutable)!,
+                    _paths.TunnelLog,
+                    CreateProxyEnvironment(null));
+            }
+            else
+            {
+                PrepareBundleExtractionDirectory(_bundleExtractionBaseDirectory);
+                _proxyProcess = _processLauncher.Start(
+                    _webProxyExecutable,
+                    arguments,
+                    Path.GetDirectoryName(_webProxyExecutable)!,
+                    _paths.TunnelLog,
+                    CreateProxyEnvironment(_bundleExtractionBaseDirectory));
+            }
+            try
+            {
+                await EnsureProxyProcessStartedAsync(proxyPort, cancellationToken);
+                break;
+            }
+            catch (LoopbackPortUnreachableException) when (attempt < MaxProxyPortAttempts)
+            {
+                // Bazı ağ filtreleri tek bir portun loopback trafiğini düşürebiliyor;
+                // proxy dinliyor olsa da tarayıcı ulaşamaz. Başka portla yeniden denenir.
+                var unreachablePort = proxyPort;
+                proxyPort = SelectEphemeralProxyPort();
+                _diagnostics.Warning(
+                    "webProxy.portUnreachable",
+                    "Yerel proxy portu dinliyor ancak ulaşılamıyor; başka port deneniyor.",
+                    new Dictionary<string, string?>
+                    {
+                        ["unreachablePort"] = unreachablePort.ToString(CultureInfo.InvariantCulture),
+                        ["selectedPort"] = proxyPort.ToString(CultureInfo.InvariantCulture)
+                    });
+            }
         }
 
-        _executableTrustVerifier?.Invoke(_webProxyExecutable);
-        if (_bundleExtractionBaseDirectory is null)
-        {
-            _proxyProcess = _processLauncher.Start(
-                _webProxyExecutable,
-                arguments,
-                Path.GetDirectoryName(_webProxyExecutable)!,
-                _paths.TunnelLog,
-                CreateProxyEnvironment(null));
-        }
-        else
-        {
-            PrepareBundleExtractionDirectory(_bundleExtractionBaseDirectory);
-            _proxyProcess = _processLauncher.Start(
-                _webProxyExecutable,
-                arguments,
-                Path.GetDirectoryName(_webProxyExecutable)!,
-                _paths.TunnelLog,
-                CreateProxyEnvironment(_bundleExtractionBaseDirectory));
-        }
-        await EnsureProxyProcessStartedAsync(proxyPort, cancellationToken);
+        _proxyProcess!.Exited += OnProxyProcessExited;
         progress?.Report("Seçili web hedefleri için yerel proxy hazır");
 
         cancellationToken.ThrowIfCancellationRequested();
@@ -690,7 +729,8 @@ public sealed class WindowsScopedWebProxyService : IScopedWebProxyService, IAsyn
         Action<string>? executableTrustVerifier = null,
         bool deleteExecutableDirectoryOnDispose = false,
         string? bundleExtractionBaseDirectory = null,
-        TimeSpan? proxyListenTimeout = null)
+        TimeSpan? proxyListenTimeout = null,
+        Func<int, CancellationToken, Task<bool>>? loopbackProbe = null)
         : this(
             paths,
             internetSettings,
@@ -700,8 +740,10 @@ public sealed class WindowsScopedWebProxyService : IScopedWebProxyService, IAsyn
             preferredProxyPort,
             executableTrustVerifier,
             deleteExecutableDirectoryOnDispose,
-            bundleExtractionBaseDirectory)
+            bundleExtractionBaseDirectory,
+            proxyListenTimeout)
     {
+        _loopbackProbe = loopbackProbe ?? CanConnectLoopbackAsync;
         _targetHttpsProofVerifier =
             targetHttpsProofVerifier
             ?? throw new ArgumentNullException(
@@ -1142,6 +1184,7 @@ public sealed class WindowsScopedWebProxyService : IScopedWebProxyService, IAsyn
             return;
         }
 
+        _proxyProcess.Exited -= OnProxyProcessExited;
         await _proxyProcess.StopAsync(TimeSpan.FromSeconds(2), cancellationToken);
         await _proxyProcess.DisposeAsync();
         _proxyProcess = null;
@@ -1258,12 +1301,29 @@ public sealed class WindowsScopedWebProxyService : IScopedWebProxyService, IAsyn
 
         await Task.Delay(ProcessStartupValidationDelay, cancellationToken);
         var waited = Stopwatch.StartNew();
+        Stopwatch? listeningSince = null;
         while (!_proxyProcess.HasExited)
         {
             if (_proxyListenTimeout == TimeSpan.Zero
-                || await CanConnectLoopbackAsync(proxyPort, cancellationToken))
+                || await _loopbackProbe(proxyPort, cancellationToken))
             {
                 return;
+            }
+
+            if (!IsListeningOnLoopback(proxyPort))
+            {
+                listeningSince = null;
+            }
+            else if ((listeningSince ??= Stopwatch.StartNew()).Elapsed
+                >= (_proxyListenTimeout < UnreachablePortTimeout
+                    ? _proxyListenTimeout
+                    : UnreachablePortTimeout))
+            {
+                await StopProxyProcessAsync(cancellationToken);
+                throw new LoopbackPortUnreachableException(
+                    "Astral yerel web proxy başlatılamadı. " +
+                    $"Port {proxyPort.ToString(CultureInfo.InvariantCulture)} dinliyor ancak " +
+                    "bağlantı kabul etmedi; güvenlik yazılımı yerel bağlantıyı engelliyor olabilir.");
             }
 
             if (waited.Elapsed >= _proxyListenTimeout)
@@ -1285,6 +1345,9 @@ public sealed class WindowsScopedWebProxyService : IScopedWebProxyService, IAsyn
             "önceki oturumdan kalan proxy süreci veya başka bir yerel servis portu kullanıyor olabilir. " +
             $"Çıkış kodu: {exitCode?.ToString(CultureInfo.InvariantCulture) ?? "bilinmiyor"}.");
     }
+
+    private void OnProxyProcessExited(object? sender, EventArgs e) =>
+        ProxyExited?.Invoke(this, EventArgs.Empty);
 
     private static async Task<bool> CanConnectLoopbackAsync(
         int port,
@@ -1403,12 +1466,35 @@ public sealed class WindowsScopedWebProxyService : IScopedWebProxyService, IAsyn
             return preferredPort;
         }
 
+        return SelectEphemeralProxyPort();
+    }
+
+    private static int SelectEphemeralProxyPort()
+    {
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
         var port = ((IPEndPoint)listener.LocalEndpoint).Port;
         listener.Stop();
         return port;
     }
+
+    private static bool IsListeningOnLoopback(int port)
+    {
+        try
+        {
+            return IPGlobalProperties.GetIPGlobalProperties()
+                .GetActiveTcpListeners()
+                .Any(endpoint => endpoint.Port == port
+                    && endpoint.Address.Equals(IPAddress.Loopback));
+        }
+        catch (NetworkInformationException)
+        {
+            return false;
+        }
+    }
+
+    private sealed class LoopbackPortUnreachableException(string message)
+        : InvalidOperationException(message);
 
     private static bool CanBindLoopback(int port)
     {

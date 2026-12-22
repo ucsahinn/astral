@@ -121,12 +121,21 @@ public sealed class WgcfProvisioner : IProfileProvisioner
         }
 
         progress?.Report("Cloudflare WARP profili hazırlanıyor");
-        var generateResult = await _commandRunner.RunAsync(
-            _paths.WgcfExecutable,
-            ["generate"],
-            _paths.ProfileDirectory,
-            TimeSpan.FromMinutes(1),
-            cancellationToken);
+        CommandResult generateResult;
+        try
+        {
+            generateResult = await _commandRunner.RunAsync(
+                _paths.WgcfExecutable,
+                ["generate"],
+                _paths.ProfileDirectory,
+                TimeSpan.FromMinutes(1),
+                cancellationToken);
+        }
+        catch (TimeoutException exception) when (File.Exists(_paths.WgcfBaseProfile))
+        {
+            // Yanıt vermeyen API, elde geçerli profil varken bağlantıyı engellemez.
+            generateResult = new CommandResult(-1, string.Empty, exception.Message);
+        }
 
         if (!generateResult.Succeeded && File.Exists(_paths.WgcfBaseProfile))
         {

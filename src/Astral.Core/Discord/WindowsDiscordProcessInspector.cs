@@ -530,6 +530,8 @@ public sealed class WindowsDiscordProcessInspector : IDiscordProcessManager
         CancellationToken cancellationToken)
     {
         var deadline = DateTimeOffset.UtcNow + LaunchVerificationTimeout;
+        // İmza denetimi pahalıdır; 300 ms'lik yoklamada her süreç için yinelenmez.
+        var trustCache = new Dictionary<(string Path, DateTime WriteTime), bool>();
         var updaterWindowSeen = false;
         var trustedProcessSeen = false;
         var maxTrustedProcessCount = 0;
@@ -548,7 +550,8 @@ public sealed class WindowsDiscordProcessInspector : IDiscordProcessManager
                     {
                         var windowResult = GetVisibleDiscordWindowResult(
                             process,
-                            launchSpecs);
+                            launchSpecs,
+                            trustCache);
                         if (windowResult is VisibleDiscordWindowResult.MainWindow)
                         {
                             return VisibleDiscordWindowResult.MainWindow;
@@ -605,7 +608,8 @@ public sealed class WindowsDiscordProcessInspector : IDiscordProcessManager
 
     private static VisibleDiscordWindowResult GetVisibleDiscordWindowResult(
         Process process,
-        IReadOnlyList<LaunchSpec> launchSpecs)
+        IReadOnlyList<LaunchSpec> launchSpecs,
+        Dictionary<(string Path, DateTime WriteTime), bool> trustCache)
     {
         try
         {
@@ -617,7 +621,7 @@ public sealed class WindowsDiscordProcessInspector : IDiscordProcessManager
             var executablePath = TryGetExecutablePath(process);
             if (string.IsNullOrWhiteSpace(executablePath)
                 || !launchSpecs.Any(spec => spec.MatchesExecutablePath(executablePath))
-                || !IsTrustedDiscordExecutable(executablePath))
+                || !IsTrustedDiscordExecutable(executablePath, trustCache))
             {
                 return VisibleDiscordWindowResult.None;
             }
@@ -650,6 +654,20 @@ public sealed class WindowsDiscordProcessInspector : IDiscordProcessManager
         {
             return VisibleDiscordWindowResult.None;
         }
+    }
+
+    private static bool IsTrustedDiscordExecutable(
+        string executablePath,
+        Dictionary<(string Path, DateTime WriteTime), bool> trustCache)
+    {
+        var key = (executablePath, File.GetLastWriteTimeUtc(executablePath));
+        if (!trustCache.TryGetValue(key, out var trusted))
+        {
+            trusted = IsTrustedDiscordExecutable(executablePath);
+            trustCache[key] = trusted;
+        }
+
+        return trusted;
     }
 
     private static LaunchSpec[] ResolveLaunchSpecs(
