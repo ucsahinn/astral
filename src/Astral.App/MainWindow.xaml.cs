@@ -18,6 +18,7 @@ using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using System.Xml.Linq;
 using Astral.App.Installation;
+using Astral.Core.Firewall;
 using Astral.Core.Configuration;
 using Astral.Core.Connection;
 using Astral.Core.Diagnostics;
@@ -2278,6 +2279,8 @@ public partial class MainWindow : Window, IDisposable
                     var completedTask = await Task.WhenAny(tasks);
                     tasks.Remove(completedTask);
                     var (target, result) = await completedTask;
+                    // İptal edilen ölçüm "hedef başarısız" diye kaydedilmez.
+                    lifetimeToken.ThrowIfCancellationRequested();
                     _targetProbeResults[target.Id] = result;
                     results.Add(result);
                     LogTargetProbeResult(target, result);
@@ -2286,7 +2289,6 @@ public partial class MainWindow : Window, IDisposable
                 }
             }
 
-            // İptal edilen ölçüm "hedef başarısız" diye kaydedilmez.
             lifetimeToken.ThrowIfCancellationRequested();
             var webRouteSuccessCount = selectedTargets.Count(target =>
                 _targetProbeResults.TryGetValue(target.Id, out var result)
@@ -4549,6 +4551,7 @@ public partial class MainWindow : Window, IDisposable
         var workingDirectory = Path.GetDirectoryName(executablePath)
             ?? AppContext.BaseDirectory;
         var script =
+            WindowsFirewallDiscordAccessLock.TrustedModulePathPrefix +
             "Wait-Process -Id " +
             Environment.ProcessId.ToString(CultureInfo.InvariantCulture) +
             " -ErrorAction SilentlyContinue; Start-Process -FilePath " +

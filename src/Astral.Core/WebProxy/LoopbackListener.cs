@@ -61,6 +61,7 @@ public static class LoopbackListener
     }
 
     [DllImport("iphlpapi.dll")]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     private static extern int GetExtendedTcpTable(
         IntPtr table,
         ref int size,

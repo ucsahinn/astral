@@ -143,13 +143,16 @@ public sealed class AppPaths
     {
         var fullPath = Path.GetFullPath(directory);
         RejectReparsePointsInExistingAncestors(fullPath);
-        Directory.CreateDirectory(fullPath);
-        RejectReparsePoint(fullPath);
-
         if (restrictAccess)
         {
             ProtectedUpdateStaging.RestrictToAdministrators(fullPath);
         }
+        else
+        {
+            Directory.CreateDirectory(fullPath);
+        }
+
+        RejectReparsePoint(fullPath);
     }
 
     private static void RejectReparsePointsInExistingAncestors(string path)
