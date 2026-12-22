@@ -419,6 +419,12 @@ function Get-CurrentHealth {
             return $null
         }
 
+        # PowerShell 7 ISO tarihi DateTime'a cevirir; [string] donusumu tr-TR
+        # kulturunde geri okunamaz.
+        if ($health.generatedAt -is [datetime]) {
+            $health.generatedAt = $health.generatedAt.ToString('o')
+        }
+
         [DateTimeOffset]$generatedAt = [DateTimeOffset]::MinValue
         if (-not [DateTimeOffset]::TryParse(
                 [string]$health.generatedAt,
