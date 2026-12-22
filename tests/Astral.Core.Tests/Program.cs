@@ -8167,7 +8167,7 @@ static async Task WindowsFirewallAccessLockBuildsExpectedCommandsAsync()
             "-Enabled True",
             StringComparison.Ordinal));
         Assert(runner.Commands[0].Contains(
-            "[IO.File]::WriteAllText",
+            "[IO.File]::WriteAllBytes",
             StringComparison.Ordinal));
         Assert(!runner.Commands[0].Contains(
             "Set-Content -LiteralPath $hostsPath",

@@ -3391,6 +3391,8 @@ public partial class MainWindow : Window, IDisposable
                 throw new TimeoutException(
                     "Astral kapanış temizliği süresinde tamamlanamadı. Lütfen tanılama raporu oluşturup tekrar deneyin.");
             }
+            await Task.Run(
+                () => _cleanupService.RemoveAccessLockAsync(CancellationToken.None));
             SetMaintenanceProgress(48, removeWireSock
                 ? "WireSock kaldırılıyor"
                 : "WireSock korunuyor");
