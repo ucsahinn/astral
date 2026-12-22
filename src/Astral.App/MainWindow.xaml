@@ -20,7 +20,8 @@
         Loaded="Window_Loaded"
         Closing="Window_Closing"
         StateChanged="Window_StateChanged">
-    <Grid ClipToBounds="True">
+    <Grid x:Name="WindowRoot"
+          ClipToBounds="True">
         <Image Source="pack://application:,,,/Astral;component/Assets/astral-mark.png"
                Width="620"
                Height="620"
@@ -46,10 +47,6 @@
                       MediaOpened="BackgroundVideo_MediaOpened"
                       MediaEnded="BackgroundVideo_MediaEnded"
                       MediaFailed="BackgroundVideo_MediaFailed" />
-
-        <TextBlock x:Name="DiagnosticsStatus"
-                   Visibility="Collapsed"
-                   Text="Hazır" />
 
         <Rectangle IsHitTestVisible="False"
                    CacheMode="BitmapCache">
@@ -281,7 +278,7 @@
                         CornerRadius="8"
                         Padding="26,18"
                         MaxHeight="504"
-                        VerticalAlignment="Center">
+                        VerticalAlignment="Stretch">
                     <Border.Background>
                         <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
                             <GradientStop Color="#A20B1422" Offset="0" />
@@ -296,7 +293,7 @@
                                           ShadowDepth="0"
                                           Color="#66D9FF" />
                     </Border.Effect>
-                    <Grid>
+                    <Grid VerticalAlignment="Center">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
@@ -442,6 +439,7 @@
                                     Margin="0,2,0,0"
                                     HorizontalAlignment="Center">
                             <TextBlock x:Name="StatusMessage"
+                                       AutomationProperties.LiveSetting="Polite"
                                        MaxWidth="520"
                                        MaxHeight="58"
                                        HorizontalAlignment="Center"
@@ -453,7 +451,8 @@
                                        Text="Bağlantı kapalı" />
                             <TextBlock x:Name="StatusDetail"
                                        MaxWidth="520"
-                                       MaxHeight="48"
+                                       MaxHeight="54"
+                                       ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
                                        Margin="0,6,0,0"
                                        HorizontalAlignment="Center"
                                        TextAlignment="Center"
@@ -574,7 +573,7 @@
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
                     </Grid.RowDefinitions>
 
                     <Border Grid.Row="0"
@@ -776,6 +775,7 @@
                                             <RowDefinition Height="Auto" />
                                             <RowDefinition Height="Auto" MinHeight="30" />
                                             <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
                                         </Grid.RowDefinitions>
                                         <Grid>
                                             <Grid.ColumnDefinitions>
@@ -820,9 +820,10 @@
                                                 Content="Test Et"
                                                 ToolTip="Seçili hedeflerde bağlantı testini başlat"
                                                 AutomationProperties.Name="Seçili hedeflerde bağlantı testini başlat" />
-                                            <Border Grid.Row="2"
+                                            <Border Grid.Row="3"
                                                     x:Name="TargetTestStatusBadge"
-                                                    HorizontalAlignment="Right"
+                                                    Margin="0,5,0,0"
+                                                    HorizontalAlignment="Left"
                                                     MinWidth="42"
                                                     Height="18"
                                                     Padding="6,0"
@@ -1163,13 +1164,28 @@
                                Foreground="{StaticResource SecondaryTextBrush}"
                                Text="v2.2.45" />
 
+                    <TextBlock Grid.Column="4"
+                               x:Name="DiagnosticsStatus"
+                               AutomationProperties.LiveSetting="Polite"
+                               Margin="0,0,158,0"
+                               MaxHeight="32"
+                               HorizontalAlignment="Left"
+                               VerticalAlignment="Center"
+                               FontSize="11"
+                               TextWrapping="Wrap"
+                               TextTrimming="CharacterEllipsis"
+                               Foreground="{StaticResource SecondaryTextBrush}"
+                               ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
+                               Text="Hazır" />
+
                     <Button Grid.Column="4"
                             x:Name="AutoUpdateButton"
+                            HorizontalAlignment="Right"
                             Margin="0,0,8,0"
                             Width="142"
                             Height="40"
                             VerticalAlignment="Center"
-                            Style="{StaticResource InstallUpdateButtonStyle}"
+                            Style="{StaticResource CommandButtonStyle}"
                             Click="AutoUpdate_Click"
                             Content="↻ Denetle"
                             Visibility="Visible"
@@ -1177,6 +1193,7 @@
                             AutomationProperties.Name="Güncellemeleri denetle" />
 
                     <Button Grid.Column="5"
+                            x:Name="RestartButton"
                             Margin="0,0,8,0"
                             Width="58"
                             Height="40"

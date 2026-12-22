@@ -250,6 +250,9 @@ static void RenderWindows()
                     VerifyQueuedSnapshotsDoNotOverwriteDirectUiState();
                     VerifyStartupUpdateCheckShowsAvailableUpdate();
                     VerifyStartupUpdateFailureLeavesRetryAvailable();
+                    VerifyConnectCanBeCancelledFromToggle();
+                    VerifyMaintenanceBlocksCloseAndControls();
+                    VerifyWindowScalesToSmallWorkArea();
                     VerifyWindowLifetimeBehavior();
                     VerifySingleInstanceMessageIncludesProcessHint();
                     VerifyPortableInstallDiagnosticsSanitizesLegacyBrand();
@@ -897,6 +900,129 @@ static void VerifyWindowLifetimeBehavior()
     Console.WriteLine("GEÇTİ Pencere kapanış ve arka plan davranışı doğrulandı");
 }
 
+static void ClickToggle(MainWindow window) =>
+    FindVisualChildren<Button>(window)
+        .Single(button => button.Name == "ToggleButton")
+        .RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+
+static void VerifyConnectCanBeCancelledFromToggle()
+{
+    MainWindow? window = null;
+    var root = CreateTemporaryDirectory();
+    var launcher = new FakeProcessLauncher();
+    try
+    {
+        window = CreateMainWindow(root, launcher, profileProvisioner: new WaitingProfileProvisioner());
+        window.Show();
+        window.UpdateLayout();
+        var toggle = FindVisualChildren<Button>(window)
+            .Single(button => button.Name == "ToggleButton");
+        PumpDispatcherUntil(() => toggle.IsEnabled, TimeSpan.FromSeconds(5));
+
+        ClickToggle(window);
+        PumpDispatcherUntil(
+            () => GetController(window).Snapshot.IsBusy && toggle.IsEnabled,
+            TimeSpan.FromSeconds(5));
+        Assert(toggle.IsEnabled);
+        Assert(AutomationProperties.GetName(toggle) == "Bağlantı işlemini iptal et");
+
+        // Çift tıklama iptal sayılmaz.
+        ClickToggle(window);
+        Assert(GetController(window).Snapshot.IsBusy);
+
+        Thread.Sleep(1050);
+        ClickToggle(window);
+        PumpDispatcherUntil(
+            () => !GetController(window).Snapshot.IsBusy && toggle.IsEnabled,
+            TimeSpan.FromSeconds(5));
+        Assert(GetController(window).Snapshot.State == TunnelState.Disconnected);
+        Assert(toggle.IsEnabled);
+        Assert(launcher.LastProcess is null);
+        Console.WriteLine("GEÇTİ Bağlanma işlemi ana düğmeden iptal edildi");
+    }
+    finally
+    {
+        ForceCloseWindow(window);
+        Directory.Delete(root, recursive: true);
+    }
+}
+
+static void VerifyMaintenanceBlocksCloseAndControls()
+{
+    MainWindow? window = null;
+    var root = CreateTemporaryDirectory();
+    try
+    {
+        window = CreateMainWindow(root);
+        window.Show();
+        window.UpdateLayout();
+        var closed = false;
+        window.Closed += (_, _) => closed = true;
+        var setMaintenance = typeof(MainWindow).GetMethod(
+            "SetMaintenanceRunning",
+            BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var buttons = FindVisualChildren<Button>(window)
+            .Where(button => button.Name is "ToggleButton" or "RestartButton" or "CleanProfileButton")
+            .ToArray();
+        Assert(buttons.Length == 3);
+
+        setMaintenance.Invoke(window, [true]);
+        // Arka plandan gelen durum güncellemesi düğmeleri yeniden açmamalı.
+        window.OnStatusChangedForTesting(new TunnelSnapshot(
+            TunnelState.Disconnected,
+            "Astral Bağlı Değil",
+            DateTimeOffset.Now));
+        Assert(buttons.All(button => !button.IsEnabled));
+        window.Close();
+        InvokeTrayExit(window);
+        PumpDispatcherUntil(() => closed, TimeSpan.FromMilliseconds(300));
+        Assert(!closed);
+
+        setMaintenance.Invoke(window, [false]);
+        Assert(buttons.All(button => button.IsEnabled));
+        window.Close();
+        PumpDispatcherUntil(() => closed, TimeSpan.FromSeconds(5));
+        Assert(closed);
+        window = null;
+        Console.WriteLine("GEÇTİ Bakım sırasında kapatma ve komutlar kilitlendi");
+    }
+    finally
+    {
+        ForceCloseWindow(window);
+        Directory.Delete(root, recursive: true);
+    }
+}
+
+static void VerifyWindowScalesToSmallWorkArea()
+{
+    Assert(MainWindow.CalculateWindowScale(new Size(1920, 1040)) == 1);
+    Assert(MainWindow.CalculateWindowScale(new Size(1366, 728)) == 1);
+    var scale = MainWindow.CalculateWindowScale(new Size(1093, 582));
+    Assert(1280 * scale <= 1093 && 720 * scale <= 582.01);
+
+    MainWindow? window = null;
+    var root = CreateTemporaryDirectory();
+    try
+    {
+        window = CreateMainWindow(root);
+        typeof(MainWindow)
+            .GetMethod("ApplyWindowScale", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(window, [scale]);
+        window.Show();
+        window.UpdateLayout();
+        Assert(window.ActualWidth <= 1093);
+        Assert(window.ActualHeight <= 582);
+        SaveWindowPng(window, Path.Combine(
+            FindRepositoryRoot(), "artifacts", "ui-scaled-window.png"));
+        Console.WriteLine("GEÇTİ Pencere küçük çalışma alanına sığdı");
+    }
+    finally
+    {
+        ForceCloseWindow(window);
+        Directory.Delete(root, recursive: true);
+    }
+}
+
 static void VerifyWindowCloseRecoversWhenControllerCleanupFailsAndCanRetry()
 {
     MainWindow? window = null;
@@ -1137,6 +1263,13 @@ static void VerifyStartupUpdateCheckShowsAvailableUpdate()
         Assert(AutomationProperties.GetName(updateButton).Contains(
             "9.9.9",
             StringComparison.Ordinal));
+
+        // Neon zeminde beyaz yazı okunmuyordu (kontrast yaklaşık 1,3:1).
+        window.UpdateLayout();
+        var updateText = FindVisualChildren<TextBlock>(updateButton).Single();
+        Assert(((SolidColorBrush)updateText.Foreground).Color == Color.FromRgb(6, 17, 12));
+        SaveWindowPng(window, Path.Combine(
+            FindRepositoryRoot(), "artifacts", "ui-update-available.png"));
 
         Console.WriteLine("GEÇTİ Açılış güncelleme denetimi güncelleme butonunu gösterdi");
     }
@@ -1428,7 +1561,8 @@ static MainWindow CreateMainWindow(
     string root,
     FakeProcessLauncher? processLauncher = null,
     AppUpdateService? updateService = null,
-    IAstralDiagnostics? diagnostics = null)
+    IAstralDiagnostics? diagnostics = null,
+    IProfileProvisioner? profileProvisioner = null)
 {
     var paths = new AppPaths(root);
     var bootstrapper = new FakeWireSockBootstrapper(
@@ -1437,7 +1571,7 @@ static MainWindow CreateMainWindow(
         paths,
         new DiscordAppScope(root, root, root),
         bootstrapper,
-        new FakeProfileProvisioner(Path.Combine(root, "discord.conf")),
+        profileProvisioner ?? new FakeProfileProvisioner(Path.Combine(root, "discord.conf")),
         processLauncher ?? new FakeProcessLauncher(),
         TimeSpan.Zero,
         discordProcessManager: new NullDiscordProcessManager());
@@ -1757,6 +1891,18 @@ file sealed class FailingUpdateHttpMessageHandler : HttpMessageHandler
         HttpRequestMessage request,
         CancellationToken cancellationToken) =>
         Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.ServiceUnavailable));
+}
+
+file sealed class WaitingProfileProvisioner : IProfileProvisioner
+{
+    public async Task<string> EnsureProfileAsync(
+        IReadOnlyList<string> allowedApplications,
+        IProgress<string>? progress,
+        CancellationToken cancellationToken)
+    {
+        await Task.Delay(Timeout.Infinite, cancellationToken);
+        throw new InvalidOperationException();
+    }
 }
 
 file sealed class FakeProfileProvisioner(string profilePath) : IProfileProvisioner

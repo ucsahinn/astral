@@ -677,7 +677,9 @@ public partial class App : System.Windows.Application, IDisposable
 
         try
         {
-            var disposeTask = _tunnelController.DisposeAsync().AsTask();
+            // UI iş parçacığı aşağıda bekler; devamların ona dönmemesi gerekir.
+            var controller = _tunnelController;
+            var disposeTask = Task.Run(async () => await controller.DisposeAsync());
             WaitForControllerDisposeTask(
                 disposeTask,
                 "app-exit-dispose");
