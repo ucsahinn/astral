@@ -6046,7 +6046,7 @@ static async Task ControllerDemotesConnectedStateWhenTargetAccessProbeFailsAsync
 
         Assert(snapshot.State == TunnelState.TargetActionRequired);
         Assert(controller.Snapshot.State == TunnelState.TargetActionRequired);
-        Assert(controller.Snapshot.Message == "Hedef erisimi dogrulanamadi");
+        Assert(controller.Snapshot.Message == "Hedef erişimi doğrulanamadı");
 
         var health = await File.ReadAllTextAsync(paths.HealthReport);
         Assert(health.Contains("hedef erisimi dogrulanamadi", StringComparison.Ordinal));

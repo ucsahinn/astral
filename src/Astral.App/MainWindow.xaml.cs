@@ -8,6 +8,7 @@ using System.Net.Sockets;
 using System.Text;
 using System.Windows;
 using System.Windows.Automation;
+using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -25,6 +26,7 @@ using Astral.Core.Security;
 using Astral.Core.Targets;
 using Astral.Core.Updates;
 using Astral.Core.WireSock;
+using Microsoft.Win32;
 using Drawing = System.Drawing;
 using Forms = System.Windows.Forms;
 using MediaBrush = System.Windows.Media.Brush;
@@ -115,6 +117,11 @@ public partial class MainWindow : Window, IDisposable
     private bool _isApplyingSettings;
     private bool _isRunInBackgroundEnabled;
     private bool _isToggleOperationRunning;
+    private bool _isMaintenanceRunning;
+    private bool _isConnectCancelable;
+    private long _connectStartedTimestamp;
+    private CancellationTokenSource? _targetTestCancellation;
+    private int _environmentCheckVersion;
     private bool _isTargetTestRunning;
     private bool _automaticTargetTestQueued;
     private bool _isUpdateCheckRunning;
@@ -176,6 +183,7 @@ public partial class MainWindow : Window, IDisposable
         _diagnostics = diagnostics ?? NullAstralDiagnostics.Instance;
 
         InitializeComponent();
+        ApplyWindowScale(CalculateWindowScale(SystemParameters.WorkArea.Size));
         RenderTargetCards();
         ApplyTargetSelectionSetting(_settingsStore.GetTargetSelection());
         ApplyRunInBackgroundSetting(
@@ -184,12 +192,134 @@ public partial class MainWindow : Window, IDisposable
             _settingsStore.IsStartWithWindowsEnabled()));
         ApplyDebugDiagnosticsSetting(_settingsStore.IsDebugDiagnosticsEnabled());
         _controller.StatusChanged += OnStatusChanged;
+        SystemEvents.PowerModeChanged += OnPowerModeChanged;
+        NetworkChange.NetworkAddressChanged += OnNetworkAddressChanged;
+        TextPropertyDescriptor.AddValueChanged(StatusMessage, OnLiveTextChanged);
+        TextPropertyDescriptor.AddValueChanged(DiagnosticsStatus, OnLiveTextChanged);
         ApplySnapshot(_controller.Snapshot);
+    }
+
+    private static readonly DependencyPropertyDescriptor TextPropertyDescriptor =
+        DependencyPropertyDescriptor.FromProperty(TextBlock.TextProperty, typeof(TextBlock));
+
+    private static void OnLiveTextChanged(object? sender, EventArgs e)
+    {
+        if (sender is TextBlock block
+            && AutomationPeer.ListenerExists(AutomationEvents.LiveRegionChanged))
+        {
+            UIElementAutomationPeer.CreatePeerForElement(block)?
+                .RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+        }
+    }
+
+    // Yüksek ölçekli ekranlarda (ör. 1920x1080, %150) sabit boyutlu pencere
+    // çalışma alanına sığmaz; içerik oranı korunarak küçültülür.
+    internal static double CalculateWindowScale(System.Windows.Size workArea) =>
+        Math.Clamp(Math.Min(workArea.Width / 1280, workArea.Height / 720), 0.5, 1);
+
+    private void ApplyWindowScale(double scale)
+    {
+        if (scale >= 1)
+        {
+            return;
+        }
+
+        MinWidth = MaxWidth = Width = Math.Floor(1280 * scale);
+        MinHeight = MaxHeight = Height = Math.Floor(720 * scale);
+        WindowRoot.LayoutTransform = new ScaleTransform(scale, scale);
+    }
+
+    private void OnPowerModeChanged(object sender, PowerModeChangedEventArgs e)
+    {
+        if (e.Mode == PowerModes.Resume)
+        {
+            QueueEnvironmentCheck("power-resume");
+        }
+    }
+
+    private void OnNetworkAddressChanged(object? sender, EventArgs e) =>
+        QueueEnvironmentCheck("network-changed");
+
+    // Uyku dönüşü veya ağ değişiminde proxy kapsamı sessizce kaybolabilir.
+    private void QueueEnvironmentCheck(string reason)
+    {
+        var version = Interlocked.Increment(ref _environmentCheckVersion);
+        _ = Dispatcher.BeginInvoke(new Action(async () =>
+        {
+            try
+            {
+                await Task.Delay(TimeSpan.FromSeconds(4), _windowLifetimeCancellation.Token);
+                if (version != Volatile.Read(ref _environmentCheckVersion)
+                    || _disposed
+                    || _isClosing
+                    || IsMaintenanceActive
+                    || _controller.Snapshot.IsBusy
+                    || !_controller.Snapshot.IsTunnelActive)
+                {
+                    return;
+                }
+
+                await _controller.EnsureCurrentWebProxyScopeAsync(
+                    reason,
+                    _windowLifetimeCancellation.Token);
+            }
+            catch (Exception exception)
+                when (exception is OperationCanceledException or ObjectDisposedException)
+            {
+            }
+        }));
+    }
+
+    private bool IsMaintenanceActive => _isMaintenanceRunning || _isUpdateOperationRunning;
+
+    private bool CanCancelConnect(TunnelSnapshot snapshot) =>
+        _isConnectCancelable
+        && _operationCancellation is { IsCancellationRequested: false }
+        && snapshot.State is TunnelState.Preparing
+            or TunnelState.Connecting
+            or TunnelState.Verifying;
+
+    private void SetMaintenanceRunning(bool running)
+    {
+        _isMaintenanceRunning = running;
+        ToggleButton.IsEnabled = !running && !_controller.Snapshot.IsBusy;
+        CleanProfileButton.IsEnabled = !running;
+        RestartButton.IsEnabled = !running;
+        ApplyRepairButtonState(_controller.Snapshot);
+        ApplyUpdateControls(_controller.Snapshot.IsBusy);
+        RefreshTargetScopeView(_controller.Snapshot.IsBusy
+            || _controller.Snapshot.IsTunnelActive);
+    }
+
+    private void CancelRunningTargetTest()
+    {
+        try
+        {
+            _targetTestCancellation?.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
     }
 
     private async void ToggleButton_Click(object sender, RoutedEventArgs e)
     {
-        if (_isToggleOperationRunning || _controller.Snapshot.IsBusy)
+        if (CanCancelConnect(_controller.Snapshot))
+        {
+            // Çift tıklama yeni başlayan bağlantıyı yanlışlıkla iptal etmesin.
+            if (Stopwatch.GetElapsedTime(_connectStartedTimestamp) >= TimeSpan.FromSeconds(1))
+            {
+                _operationCancellation!.Cancel();
+                ToggleButton.IsEnabled = false;
+                StatusDetail.Text = "Bağlantı iptal ediliyor.";
+            }
+
+            return;
+        }
+
+        if (_isToggleOperationRunning
+            || _controller.Snapshot.IsBusy
+            || IsMaintenanceActive)
         {
             return;
         }
@@ -220,10 +350,13 @@ public partial class MainWindow : Window, IDisposable
 
             if (_controller.Snapshot.IsTunnelActive)
             {
+                CancelRunningTargetTest();
                 await _controller.DisconnectAsync(CancellationToken.None);
             }
             else
             {
+                _connectStartedTimestamp = Stopwatch.GetTimestamp();
+                _isConnectCancelable = true;
                 await _controller.ConnectAsync(_operationCancellation.Token);
             }
         }
@@ -232,6 +365,7 @@ public partial class MainWindow : Window, IDisposable
         }
         finally
         {
+            _isConnectCancelable = false;
             _isToggleOperationRunning = false;
             ApplySnapshot(_controller.Snapshot);
         }
@@ -362,7 +496,17 @@ public partial class MainWindow : Window, IDisposable
             }
         }
 
-        ToggleButton.IsEnabled = !_isToggleOperationRunning && !snapshot.IsBusy;
+        var canCancelConnect = CanCancelConnect(snapshot);
+        ToggleButton.IsEnabled = !IsMaintenanceActive
+            && (canCancelConnect || (!_isToggleOperationRunning && !snapshot.IsBusy));
+        AutomationProperties.SetName(
+            ToggleButton,
+            canCancelConnect
+                ? "Bağlantı işlemini iptal et"
+                : snapshot.IsTunnelActive
+                    ? "Seçili hedef bağlantısını kes"
+                    : "Seçili hedef bağlantısını aç");
+        ToggleButton.ToolTip = AutomationProperties.GetName(ToggleButton);
         ApplyRepairButtonState(snapshot);
         ApplyUpdateControls(snapshot.IsBusy);
         ApplyTargetTestSummaryState(snapshot);
@@ -393,7 +537,7 @@ public partial class MainWindow : Window, IDisposable
 
         if (templateLabel is not null)
         {
-            templateLabel.Text = visual.ButtonText;
+            templateLabel.Text = canCancelConnect ? "İPTAL ET" : visual.ButtonText;
         }
 
         StatusLabel.Text = visual.BadgeText;
@@ -432,7 +576,7 @@ public partial class MainWindow : Window, IDisposable
 
     private void ApplyRepairButtonState(TunnelSnapshot snapshot)
     {
-        var enabled = ShouldEnableRepair(snapshot);
+        var enabled = !IsMaintenanceActive && ShouldEnableRepair(snapshot);
         RepairButton.IsEnabled = enabled;
         RepairButton.ToolTip = snapshot.IsBusy
             ? "Devam eden işlem bitince onarım kullanılabilir."
@@ -631,7 +775,7 @@ public partial class MainWindow : Window, IDisposable
         return state switch
         {
             TunnelState.TargetActionRequired => new StateVisual(
-                "ONARIM GEREKİYOR",
+                "KONTROL GEREKİYOR",
                 "BAĞLANTIYI KES",
                 MediaColor.FromRgb(249, 214, 107),
                 MediaColor.FromRgb(255, 232, 145),
@@ -1026,7 +1170,9 @@ public partial class MainWindow : Window, IDisposable
             return;
         }
 
-        if (_controller.Snapshot.IsBusy || _controller.Snapshot.IsTunnelActive)
+        if (IsMaintenanceActive
+            || _controller.Snapshot.IsBusy
+            || _controller.Snapshot.IsTunnelActive)
         {
             SyncTargetTogglesFromSelection(_controller.TargetSelection);
             RefreshTargetScopeView(locked: true);
@@ -1202,7 +1348,7 @@ public partial class MainWindow : Window, IDisposable
         {
             foreach (var toggle in _targetToggles.Values)
             {
-                toggle.IsEnabled = true;
+                toggle.IsEnabled = !IsMaintenanceActive;
                 if (toggle.Tag is TargetDefinition target)
                 {
                     var selected = toggle.IsChecked == true;
@@ -1334,7 +1480,7 @@ public partial class MainWindow : Window, IDisposable
         else
         {
             iconBadge.BeginAnimation(OpacityProperty, null);
-            iconBadge.Opacity = state is TargetCardState.Passive ? 0.58 : 1;
+            iconBadge.Opacity = state is TargetCardState.Passive ? 0.80 : 1;
         }
 
         ApplyTargetToggleState(target, state);
@@ -1458,7 +1604,7 @@ public partial class MainWindow : Window, IDisposable
 
         toggle.Opacity = state switch
         {
-            TargetCardState.Passive => 0.52,
+            TargetCardState.Passive => 0.78,
             TargetCardState.Problem => 0.98,
             _ => 1
         };
@@ -1875,15 +2021,32 @@ public partial class MainWindow : Window, IDisposable
 
     private async Task RunSelectedTargetsProbeAsync()
     {
-        if (_disposed || _isClosing || _windowLifetimeCancellation.IsCancellationRequested)
+        if (_disposed
+            || _isClosing
+            || IsMaintenanceActive
+            || _isTargetTestRunning
+            || _windowLifetimeCancellation.IsCancellationRequested)
         {
             return;
         }
 
-        if (_isTargetTestRunning)
+        // Bağlantı kesilince test beklenmeden durur; aksi halde kesme işlemi
+        // testin zaman aşımını beklerdi.
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(
+            _windowLifetimeCancellation.Token);
+        _targetTestCancellation = cancellation;
+        try
         {
-            return;
+            await RunSelectedTargetsProbeCoreAsync(cancellation.Token);
         }
+        finally
+        {
+            _targetTestCancellation = null;
+        }
+    }
+
+    private async Task RunSelectedTargetsProbeCoreAsync(CancellationToken lifetimeToken)
+    {
 
         var snapshot = _controller.Snapshot;
         if (snapshot.NeedsTargetAction && !snapshot.IsBusy)
@@ -1895,23 +2058,12 @@ public partial class MainWindow : Window, IDisposable
             RefreshTargetScopeView(locked: true);
             ApplyTargetTestCardState(snapshot);
 
-            CancellationToken recheckLifetimeToken;
-            try
-            {
-                recheckLifetimeToken = _windowLifetimeCancellation.Token;
-            }
-            catch (ObjectDisposedException)
-            {
-                _isTargetTestRunning = false;
-                return;
-            }
-
             try
             {
                 using var recheckTimeoutSource = new CancellationTokenSource(TimeSpan.FromSeconds(60));
                 using var recheckLinkedSource = CancellationTokenSource.CreateLinkedTokenSource(
                     recheckTimeoutSource.Token,
-                    recheckLifetimeToken);
+                    lifetimeToken);
                 snapshot = await _controller.RecheckTargetActionAsync(recheckLinkedSource.Token);
             }
             catch (OperationCanceledException)
@@ -1986,16 +2138,6 @@ public partial class MainWindow : Window, IDisposable
             {
                 ["selectedTargets"] = string.Join(", ", selectedTargets.Select(target => target.Label))
             });
-
-        CancellationToken lifetimeToken;
-        try
-        {
-            lifetimeToken = _windowLifetimeCancellation.Token;
-        }
-        catch (ObjectDisposedException)
-        {
-            return;
-        }
 
         using var timeoutSource = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         using var linkedSource = CancellationTokenSource.CreateLinkedTokenSource(
@@ -2168,7 +2310,7 @@ public partial class MainWindow : Window, IDisposable
             if (failedCount > 0)
             {
                 snapshot = _controller.ReportTargetAccessProofFailure(
-                    "Hedef testi gecmedi: " + _lastTargetTestSummary,
+                    "Hedef testi geçmedi: " + _lastTargetTestSummary,
                     healthDetails);
                 TargetTestSummary.Text =
                     "Kapsam doğrulaması: " + _lastTargetTestSummary;
@@ -2734,14 +2876,6 @@ public partial class MainWindow : Window, IDisposable
         string? Host,
         string Message,
         DateTimeOffset TestedAt);
-
-    private void SetTargetCardsEnabled(bool enabled)
-    {
-        foreach (var toggle in _targetToggles.Values)
-        {
-            toggle.IsEnabled = enabled;
-        }
-    }
 
     private static string CreateSafeTargetName(string targetId)
     {
@@ -3370,6 +3504,8 @@ public partial class MainWindow : Window, IDisposable
         }
 
         IsEnabled = false;
+        SetMaintenanceRunning(true);
+        CancelRunningTargetTest();
         _operationCancellation?.Cancel();
         StatusMessage.Text = "Profil temizliği çalışıyor";
         StatusDetail.Text = "Bağlantı kapatılıyor; Astral profili, ayarları ve kilidi temizleniyor.";
@@ -3413,9 +3549,16 @@ public partial class MainWindow : Window, IDisposable
             _allowClose = true;
             System.Windows.Application.Current.Shutdown();
         }
-        catch (Exception exception) when (exception is not OperationCanceledException)
+        catch (Exception exception)
         {
+            _diagnostics.Failure("ui.profileClean", "Profil temizliği tamamlanamadı.", exception);
+            if (CloseAfterFailedMaintenance("Profil temizliği tamamlanamadı", exception))
+            {
+                return;
+            }
+
             IsEnabled = true;
+            SetMaintenanceRunning(false);
             StatusMessage.Text = "Profil temizliği tamamlanamadı";
             StatusDetail.Text = exception.Message;
 
@@ -3448,10 +3591,8 @@ public partial class MainWindow : Window, IDisposable
             return;
         }
 
-        ToggleButton.IsEnabled = false;
-        RepairButton.IsEnabled = false;
-        SetUpdateControlsEnabled(false);
-        SetTargetCardsEnabled(false);
+        SetMaintenanceRunning(true);
+        CancelRunningTargetTest();
         _operationCancellation?.Cancel();
         StatusMessage.Text = "Onarım çalışıyor";
         StatusDetail.Text = "Bağlantı kapatılıyor, koruma geri alınıyor ve profil dosyaları yenileniyor.";
@@ -3497,7 +3638,7 @@ public partial class MainWindow : Window, IDisposable
                 MessageBoxButton.OK,
                 MessageBoxImage.Information);
         }
-        catch (Exception exception) when (exception is not OperationCanceledException)
+        catch (Exception exception)
         {
             StatusMessage.Text = "Onarım tamamlanamadı";
             StatusDetail.Text = exception.Message;
@@ -3511,12 +3652,33 @@ public partial class MainWindow : Window, IDisposable
         }
         finally
         {
-            ToggleButton.IsEnabled = !_controller.Snapshot.IsBusy;
-            ApplyRepairButtonState(_controller.Snapshot);
-            ApplyUpdateControls(_controller.Snapshot.IsBusy);
-            RefreshTargetScopeView(_controller.Snapshot.IsBusy
-                || _controller.Snapshot.IsTunnelActive);
+            SetMaintenanceRunning(false);
         }
+    }
+
+    // Denetleyici kapatıldıktan sonra bu pencere yeniden bağlanamaz; kullanıcıyı
+    // çalışmayan bir ekranda bırakmak yerine uygulama kapatılır.
+    private bool CloseAfterFailedMaintenance(string title, Exception exception)
+    {
+        if (!HasCompletedControllerShutdownCleanup)
+        {
+            if (_controllerShutdownCleanupTask is { IsCompleted: true })
+            {
+                _controllerShutdownCleanupTask = null;
+            }
+
+            return false;
+        }
+
+        MessageBox.Show(
+            title + ".\n\n" + exception.Message
+                + "\n\nBağlantı güvenle kapatıldı. Astral şimdi kapanacak; yeniden açıp tekrar deneyin.",
+            "Astral",
+            MessageBoxButton.OK,
+            MessageBoxImage.Error);
+        _allowClose = true;
+        System.Windows.Application.Current.Shutdown();
+        return true;
     }
 
     private bool ShouldRepairWireSockEngine()
@@ -4028,16 +4190,35 @@ public partial class MainWindow : Window, IDisposable
 
     private async Task DisconnectFromTrayAsync()
     {
+        if (_isMaintenanceRunning || _isClosing || _disposed)
+        {
+            RestoreFromTray();
+            return;
+        }
+
+        CancelRunningTargetTest();
         if (_controller.Snapshot.IsBusy)
         {
             _operationCancellation?.Cancel();
         }
 
-        await _controller.DisconnectAsync(CancellationToken.None);
+        try
+        {
+            await _controller.DisconnectAsync(CancellationToken.None);
+        }
+        catch (ObjectDisposedException)
+        {
+        }
     }
 
     private async void ExitFromTray()
     {
+        if (_isMaintenanceRunning)
+        {
+            RestoreFromTray();
+            return;
+        }
+
         _exitRequested = true;
         _diagnostics.Info("ui.tray", "Astral bildirim alanından kapatılıyor.");
         await CloseAfterShutdownCleanupAsync(
@@ -4073,6 +4254,8 @@ public partial class MainWindow : Window, IDisposable
 
     private async void OpenDiagnostics_Click(object sender, RoutedEventArgs e)
     {
+        DiagnosticsBundleButton.IsEnabled = false;
+        DiagnosticsStatus.Text = "Tanılama raporu hazırlanıyor…";
         try
         {
             _paths.EnsureDirectories();
@@ -4094,7 +4277,7 @@ public partial class MainWindow : Window, IDisposable
             _diagnostics.WriteHealth(
                 "tanılama istendi",
                 details);
-            var bundlePath = _diagnostics.CreateBundle();
+            var bundlePath = await Task.Run(() => _diagnostics.CreateBundle());
             var bundleDirectory = !string.IsNullOrWhiteSpace(bundlePath)
                 ? Path.GetDirectoryName(bundlePath)
                 : _paths.DiagnosticBundleDirectory;
@@ -4128,11 +4311,24 @@ public partial class MainWindow : Window, IDisposable
                 MessageBoxButton.OK,
                 MessageBoxImage.Error);
         }
+        finally
+        {
+            DiagnosticsBundleButton.IsEnabled = true;
+        }
     }
 
     private void OpenGitHub_Click(object sender, RoutedEventArgs e)
     {
-        OpenUri(RepositoryUri);
+        try
+        {
+            OpenUri(RepositoryUri);
+        }
+        catch (Exception exception)
+            when (exception is InvalidOperationException or Win32Exception)
+        {
+            DiagnosticsStatus.Text = "Tarayıcı açılamadı.";
+            _diagnostics.Failure("ui.openRepository", "Kaynak kodu sayfası açılamadı.", exception);
+        }
     }
 
     private bool IsTargetSelected(string targetId)
@@ -4302,6 +4498,8 @@ public partial class MainWindow : Window, IDisposable
         try
         {
             IsEnabled = false;
+            SetMaintenanceRunning(true);
+            CancelRunningTargetTest();
             _operationCancellation?.Cancel();
             StatusMessage.Text = "Astral yeniden başlatılıyor";
             StatusDetail.Text = "Bağlantı ve koruma durumu kapatılıyor.";
@@ -4331,12 +4529,18 @@ public partial class MainWindow : Window, IDisposable
                 "ui.restart",
                 "Astral yeniden başlatılamadı.",
                 exception);
+            if (CloseAfterFailedMaintenance("Astral yeniden başlatılamadı", exception))
+            {
+                return;
+            }
+
             MessageBox.Show(
                 "Astral yeniden başlatılamadı.\n\n" + exception.Message,
                 "Astral",
                 MessageBoxButton.OK,
                 MessageBoxImage.Error);
             IsEnabled = true;
+            SetMaintenanceRunning(false);
         }
     }
 
@@ -4815,6 +5019,8 @@ public partial class MainWindow : Window, IDisposable
     {
         var hasUpdate = _pendingUpdate?.Status == AppUpdateCheckStatus.UpdateAvailable;
         AutoUpdateButton.Visibility = Visibility.Visible;
+        AutoUpdateButton.Style = (Style)FindResource(
+            hasUpdate ? "InstallUpdateButtonStyle" : "CommandButtonStyle");
 
         if (hasUpdate)
         {
@@ -4844,6 +5050,7 @@ public partial class MainWindow : Window, IDisposable
 
         SetUpdateControlsEnabled(!_isUpdateOperationRunning
             && !_isUpdateCheckRunning
+            && !_isMaintenanceRunning
             && (!hasUpdate || !isBusy));
     }
 
@@ -4882,6 +5089,13 @@ public partial class MainWindow : Window, IDisposable
         }
 
         e.Cancel = true;
+        if (_isMaintenanceRunning)
+        {
+            // Yarım kalan onarım veya temizlik kurulumu bozuk bırakabilir.
+            DiagnosticsStatus.Text = "Bakım işlemi sürüyor; bitince kapatabilirsiniz.";
+            return;
+        }
+
         await CloseAfterShutdownCleanupAsync(
             "window-close",
             recoverOnFailure: true,
@@ -4902,6 +5116,7 @@ public partial class MainWindow : Window, IDisposable
         IsEnabled = false;
         StatusMessage.Text = "Astral kapanıyor";
         StatusDetail.Text = "Bağlantı ve koruma durumu güvenle kapatılıyor.";
+        CancelRunningTargetTest();
         _operationCancellation?.Cancel();
         StopBackgroundVideo();
         SetMaintenanceProgress(
@@ -4984,6 +5199,7 @@ public partial class MainWindow : Window, IDisposable
         string operation,
         TimeSpan timeout)
     {
+        CancelRunningTargetTest();
         _operationCancellation?.Cancel();
         using var timeoutSource = new CancellationTokenSource(timeout);
         var disconnectTask = _controller.DisconnectAsync(timeoutSource.Token);
@@ -5004,7 +5220,9 @@ public partial class MainWindow : Window, IDisposable
         TimeSpan timeout)
     {
         HasAttemptedControllerShutdownCleanup = true;
-        _controllerShutdownCleanupTask ??= _controller.DisposeAsync().AsTask();
+        // Oturum kapanışında UI iş parçacığı bu görevi bekler; devamlar ona dönmemeli.
+        _controllerShutdownCleanupTask ??= Task.Run(
+            async () => await _controller.DisposeAsync());
         var completed = await AwaitControllerOperationAsync(
             _controllerShutdownCleanupTask,
             operation,
@@ -5218,6 +5436,10 @@ public partial class MainWindow : Window, IDisposable
         StopBackgroundVideo();
         DisposeTrayIcon();
         _controller.StatusChanged -= OnStatusChanged;
+        SystemEvents.PowerModeChanged -= OnPowerModeChanged;
+        NetworkChange.NetworkAddressChanged -= OnNetworkAddressChanged;
+        TextPropertyDescriptor.RemoveValueChanged(StatusMessage, OnLiveTextChanged);
+        TextPropertyDescriptor.RemoveValueChanged(DiagnosticsStatus, OnLiveTextChanged);
         _operationCancellation?.Cancel();
         _operationCancellation?.Dispose();
         GC.SuppressFinalize(this);

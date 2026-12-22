@@ -1481,7 +1481,7 @@ public sealed class DiscordTunnelController : IAsyncDisposable
 
         var routingPlan = CurrentRoutingPlan;
         _lastNextAction =
-            "Hedef testi gecmedi; baglantiyi kesip tekrar deneyin veya Onar akisina gecin.";
+            "Hedef testi geçmedi; bağlantıyı kesip tekrar deneyin veya Onar akışına geçin.";
         var diagnostic = AstralDiagnostics.RedactForLog(message);
         var healthDetails = new Dictionary<string, string?>
         {
@@ -1534,7 +1534,7 @@ public sealed class DiscordTunnelController : IAsyncDisposable
 
         SetStatus(
             TunnelState.TargetActionRequired,
-            "Hedef erisimi dogrulanamadi",
+            "Hedef erişimi doğrulanamadı",
             diagnostic);
         _diagnostics.Warning(
             "controller.targetAccessProof",
