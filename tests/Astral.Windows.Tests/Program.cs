@@ -242,6 +242,8 @@ static void RenderWindows()
             {
                 try
                 {
+                    // Sonuç, testi çalıştıran ekranın boyutuna bağlı olmasın.
+                    MainWindow.WorkAreaOverrideForTesting = new Size(1920, 1040);
                     VerifyPackagedBackgroundVideoOpensSmoothly();
                     RenderMainWindow();
                     VerifyBackgroundVideoRespectsReducedMotion();
@@ -1025,10 +1027,8 @@ static void VerifyWindowScalesToSmallWorkArea()
     var root = CreateTemporaryDirectory();
     try
     {
+        MainWindow.WorkAreaOverrideForTesting = new Size(1093, 582);
         window = CreateMainWindow(root);
-        typeof(MainWindow)
-            .GetMethod("ApplyWindowScale", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .Invoke(window, [scale]);
         window.Show();
         window.UpdateLayout();
         Assert(window.ActualWidth <= 1093);
@@ -1039,6 +1039,7 @@ static void VerifyWindowScalesToSmallWorkArea()
     }
     finally
     {
+        MainWindow.WorkAreaOverrideForTesting = new Size(1920, 1040);
         ForceCloseWindow(window);
         Directory.Delete(root, recursive: true);
     }
