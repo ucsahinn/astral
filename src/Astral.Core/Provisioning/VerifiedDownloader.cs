@@ -1,5 +1,6 @@
 using Astral.Core.Security;
 using System.Net;
+using System.Net.Sockets;
 
 namespace Astral.Core.Provisioning;
 
@@ -281,6 +282,9 @@ public sealed class VerifiedDownloader : IVerifiedDownloader
             TaskCanceledException => true,
             OperationCanceledException => true,
             TimeoutException => true,
+            // Gövde aktarılırken kopan bağlantı; yerel disk hataları kapsam dışıdır.
+            HttpIOException => true,
+            IOException { InnerException: SocketException } => true,
             HttpRequestException httpException
                 => IsTransientStatusCode(httpException.StatusCode),
             _ => false

@@ -57,6 +57,8 @@ public sealed class DiscordTunnelController : IAsyncDisposable
     private readonly IScopedWebProxyService _webProxyService;
     private readonly ITargetApplicationProofProvider _targetApplicationProofProvider;
     private readonly SemaphoreSlim _operationGate = new(1, 1);
+    private const int MaxWebProxyRestartsPerMinute = 3;
+    private readonly Queue<DateTimeOffset> _webProxyRestarts = new();
     private readonly TimeSpan _startupGracePeriod;
     private readonly TimeSpan _tunnelReadinessRetryDelay;
 
@@ -134,6 +136,7 @@ public sealed class DiscordTunnelController : IAsyncDisposable
                 _discordScope,
                 Path.Combine(AppContext.BaseDirectory, "Astral.WebProxy.exe"));
         _webProxyService = webProxyService ?? NullScopedWebProxyService.Instance;
+        _webProxyService.ProxyExited += OnWebProxyExited;
         _targetApplicationProofProvider = targetApplicationProofProvider
             ?? NullTargetApplicationProofProvider.Instance;
         _startupGracePeriod = startupGracePeriod ?? TimeSpan.FromSeconds(2);
@@ -382,6 +385,25 @@ public sealed class DiscordTunnelController : IAsyncDisposable
 
             if (_snapshot.IsTunnelActive && routingPlan.RequiresWebProxy)
             {
+                // Hata ekranındayken tünel sahipsiz çalışmaya devam etmemeli.
+                try
+                {
+                    await StopWireSockProcessAsync(
+                        TimeSpan.FromSeconds(3),
+                        CancellationToken.None);
+                }
+                catch (Exception stopException)
+                    when (IsProcessTeardownException(stopException)
+                        || stopException is TimeoutException)
+                {
+                    // Süreç sahipli kalır; sonraki bağlan/kes işlemi yeniden dener.
+                    WriteDiagnostic("WebProxyScopeEnsureStop", stopException.ToString());
+                }
+
+                await TryClearWebProxyScopeAsync("WebProxyScopeEnsure");
+                await TryClearTunnelScopeAsync("WebProxyScopeEnsure");
+                await TryEnableAccessLockAsync("WebProxyScopeEnsure");
+                _intentionalStop = false;
                 SetStatus(
                     TunnelState.Error,
                     "Hedef web kapsamı doğrulanamadı.",
@@ -779,6 +801,8 @@ public sealed class DiscordTunnelController : IAsyncDisposable
                     });
             }
 
+            // Hata durumunda bırakılmış süreç varsa ikinci bir tünel açılmaz.
+            await StopWireSockProcessAsync(TimeSpan.FromSeconds(3), cancellationToken);
             _intentionalStop = false;
             _lastTunnelReadiness =
                 TunnelReadinessSnapshot.ProbeUnavailable("Tunnel readiness probe has not run.");
@@ -2717,14 +2741,7 @@ public sealed class DiscordTunnelController : IAsyncDisposable
             SetStatus(TunnelState.Disconnecting, "Bağlantı kapatılıyor");
             _diagnostics.Info("controller.disconnect", "Bağlantı kapatılıyor.");
 
-            if (_wireSockProcess is not null)
-            {
-                await _wireSockProcess.StopAsync(
-                    TimeSpan.FromSeconds(3),
-                    cancellationToken);
-            }
-
-            await DisposeProcessAsync();
+            await StopWireSockProcessAsync(TimeSpan.FromSeconds(3), cancellationToken);
             var disconnectWebProxyCleared =
                 await TryClearWebProxyScopeAsync("Disconnect");
             var disconnectTunnelScopeCleared =
@@ -2817,13 +2834,7 @@ public sealed class DiscordTunnelController : IAsyncDisposable
             var tunnelScopeCleared = true;
             var accessLockEnabled = true;
 
-            if (_wireSockProcess is not null)
-            {
-                await _wireSockProcess.StopAsync(
-                    TimeSpan.FromSeconds(2),
-                    CancellationToken.None);
-                await DisposeProcessAsync();
-            }
+            await StopWireSockProcessAsync(TimeSpan.FromSeconds(2), CancellationToken.None);
 
             if (requiresTunnelCleanup)
             {
@@ -2847,6 +2858,7 @@ public sealed class DiscordTunnelController : IAsyncDisposable
                     "Controller cleanup could not verify web proxy, tunnel scope, and access-lock restoration.");
             }
 
+            _webProxyService.ProxyExited -= OnWebProxyExited;
             _disposed = true;
             cleanupComplete = true;
         }
@@ -2872,7 +2884,11 @@ public sealed class DiscordTunnelController : IAsyncDisposable
             await _operationGate.WaitAsync();
             try
             {
-                if (_intentionalStop || _disposed)
+                // Kapı beklenirken bağlantı akışı bu süreci zaten ele almış olabilir;
+                // o durumda asıl hata mesajı ve yeni süreç korunur.
+                if (_intentionalStop
+                    || _disposed
+                    || !ReferenceEquals(sender, _wireSockProcess))
                 {
                     return;
                 }
@@ -2910,6 +2926,73 @@ public sealed class DiscordTunnelController : IAsyncDisposable
         }
     }
 
+    private async Task StopWireSockProcessAsync(
+        TimeSpan timeout,
+        CancellationToken cancellationToken)
+    {
+        if (_wireSockProcess is null)
+        {
+            return;
+        }
+
+        _intentionalStop = true;
+        try
+        {
+            await _wireSockProcess.StopAsync(timeout, cancellationToken);
+        }
+        catch (Exception exception)
+            when (IsProcessTeardownException(exception)
+                && TryGetManagedProcessHasExited(_wireSockProcess) == true)
+        {
+            // Süreç zaten bitti. Hâlâ çalışıyorsa hata yukarı çıkar ve süreç
+            // sahipli kalır; böylece kapatma yeniden denenebilir.
+            WriteDiagnostic("WireSockStop", exception.ToString());
+        }
+
+        await DisposeProcessAsync();
+    }
+
+    private static bool IsProcessTeardownException(Exception exception) =>
+        IsProcessStateException(exception)
+        || exception is IOException or UnauthorizedAccessException;
+
+    private async void OnWebProxyExited(object? sender, EventArgs e)
+    {
+        if (_disposed || !_snapshot.IsTunnelActive)
+        {
+            return;
+        }
+
+        try
+        {
+            var now = DateTimeOffset.UtcNow;
+            lock (_webProxyRestarts)
+            {
+                while (_webProxyRestarts.TryPeek(out var oldest)
+                    && now - oldest > TimeSpan.FromMinutes(1))
+                {
+                    _webProxyRestarts.Dequeue();
+                }
+
+                if (_webProxyRestarts.Count >= MaxWebProxyRestartsPerMinute)
+                {
+                    return;
+                }
+
+                _webProxyRestarts.Enqueue(now);
+            }
+
+            _diagnostics.Warning(
+                "controller.webProxyExited",
+                "Yerel web proxy beklenmedik şekilde kapandı; yeniden başlatılıyor.");
+            await EnsureCurrentWebProxyScopeAsync("web-proxy-exited");
+        }
+        catch (Exception exception)
+            when (exception is ObjectDisposedException or OperationCanceledException)
+        {
+        }
+    }
+
     private async Task DisposeProcessAsync()
     {
         if (_wireSockProcess is null)
@@ -2923,7 +3006,15 @@ public sealed class DiscordTunnelController : IAsyncDisposable
         CaptureWireSockProcessState();
         var exitedBeforeDispose = _lastWireSockProcessExited;
         var exitCodeBeforeDispose = _lastWireSockProcessExitCode;
-        await process.DisposeAsync();
+        try
+        {
+            await process.DisposeAsync();
+        }
+        catch (Exception exception) when (IsProcessTeardownException(exception))
+        {
+            WriteDiagnostic("WireSockDispose", exception.ToString());
+        }
+
         _lastWireSockProcessId = processId;
         var exitedAfterDispose = TryGetManagedProcessHasExited(process);
         _lastWireSockProcessExited = exitedAfterDispose ?? exitedBeforeDispose;
@@ -3147,6 +3238,11 @@ public sealed class DiscordTunnelController : IAsyncDisposable
 
     private static string CreateUserFacingConnectError(Exception exception)
     {
+        if (exception is CommandTimeoutException)
+        {
+            return "Windows yardımcı işlemi zamanında yanıt vermedi. Bilgisayar yoğun olabilir; biraz bekleyip tekrar bağlanın.";
+        }
+
         if (exception is TimeoutException)
         {
             return "Gerekli dosya indirilemedi. Bağlantı zaman aşımına uğradı; internet erişimini kontrol edip tekrar bağlanın.";

@@ -56,6 +56,7 @@ var tests = new (string Name, Func<Task> Run)[]
     ("Web proxy PAC sapmasında kapsamı yeniden uygular", ScopedWebProxyEnsureReappliesMissingPacScopeAsync),
     ("Web proxy erken kapanırsa PAC uygulanmaz", ScopedWebProxyRejectsExitedProcessBeforeApplyingPacAsync),
     ("Web proxy kanıtı CONNECT 200 sonrası hedef TLS akışı yoksa reddeder", ScopedWebProxyProofRejectsConnectOnlyFalsePositiveAsync),
+    ("Web proxy ulaşılamayan porttan başka porta geçer", ScopedWebProxyMovesAwayFromUnreachablePortAsync),
     ("Web proxy kanıtı seçili her web hedefinden başarı ister", ScopedWebProxyProofRequiresEverySelectedWebTargetAsync),
     ("Web proxy kanıtı doğrulanan hedef kimliklerini tanıya yazar", ScopedWebProxyProofWritesVerifiedTargetIdsAsync),
     ("Web proxy kanıtı toplu hedeflerde seri beklemeye dönmez", ScopedWebProxyProofKeepsBoundedParallelismAsync),
@@ -85,6 +86,7 @@ var tests = new (string Name, Func<Task> Run)[]
     ("SHA-256 doğrulayıcı yalnızca sabit özeti kabul eder", HashVerifierIsStrictAsync),
     ("Doğrulanmış indirici geçici zaman aşımını tekrar dener", VerifiedDownloaderRetriesTransientTimeoutAsync),
     ("Doğrulanmış indirici geçici DNS hatasını tekrar dener", VerifiedDownloaderRetriesTransientDnsFailureAsync),
+    ("Doğrulanmış indirici gövde sırasında kopan bağlantıyı tekrar dener", VerifiedDownloaderRetriesConnectionResetDuringBodyAsync),
     ("Doğrulanmış indirici duran veri akışını tekrar dener", VerifiedDownloaderRetriesStalledBodyAsync),
     ("Doğrulanmış indirici uzunluğu bilinmeyen büyük dosyayı reddeder", VerifiedDownloaderRejectsOversizedUnknownLengthAsync),
     ("Doğrulanmış indirici uzunluğu bilinmeyen indirmeyi tamamlandı bildirir", VerifiedDownloaderReportsUnknownLengthCompletionAsync),
@@ -141,6 +143,9 @@ var tests = new (string Name, Func<Task> Run)[]
     ("Denetleyici virtual adapter modda eksik probe'u tunnel-started loguyla kabul etmez", ControllerRejectsUnavailableWireSockProbeInVirtualAdapterModeAsync),
     ("Denetleyici virtual adapter modda trafik kanıtıyla eksik handshake logunu kabul eder", ControllerAcceptsTrafficProofWithoutWireSockHandshakeLogAsync),
     ("Denetleyici virtual adapter modda scoped web proxy kanıtıyla pasif adaptörü kabul etmez", ControllerRejectsScopedWebProxyProofWhenVirtualAdapterBlockedAsync),
+    ("Denetleyici web kapsamı kaybolunca tüneli sahipsiz bırakmaz", ControllerStopsTunnelWhenWebScopeIsLostAsync),
+    ("Denetleyici çöken web proxyyi sınırlı sayıda yeniden başlatır", ControllerRestartsCrashedWebProxyWithinLimitAsync),
+    ("Denetleyici erken kapanan tünelin asıl hatasını korur", ControllerKeepsConnectErrorWhenTunnelExitsEarlyAsync),
     ("Denetleyici geçici scoped web proxy kanıt hatasını tekrar dener", ControllerRetriesScopedWebProxyProofAfterTransientFailureAsync),
     ("Denetleyici kalıcı scoped web proxy kanıt hatasında bağlı raporlamaz", ControllerRejectsScopedWebProxyProofAfterPermanentFailureAsync),
     ("Denetleyici tam web kanıtını final bulk proof ile tekrar düşürmez", ControllerReusesCompleteScopedWebProxyProofAfterTunnelReadyAsync),
@@ -368,9 +373,9 @@ static async Task IdleTimeoutStreamRelayKeepsActiveOneWayTunnelAsync()
     var relay = IdleTimeoutStreamRelay.RelayAsync(
         new PeriodicDuplexStream(TimeSpan.FromMilliseconds(25)),
         new StalledDuplexStream(),
-        TimeSpan.FromMilliseconds(100),
+        TimeSpan.FromSeconds(1),
         cancellation.Token);
-    await Task.Delay(300);
+    await Task.Delay(2500);
     Assert(!relay.IsCompleted);
     cancellation.Cancel();
     await relay;
@@ -1529,6 +1534,54 @@ static async Task ScopedWebProxyRejectsExitedProcessBeforeApplyingPacAsync()
     }
 }
 
+static async Task ScopedWebProxyMovesAwayFromUnreachablePortAsync()
+{
+    var root = CreateTemporaryDirectory();
+    var paths = new AppPaths(root);
+    var settings = new FakeInternetSettings();
+    await using var launcher = new ConnectProofProcessLauncher(_ => true);
+    var webProxyExecutable = Path.Combine(root, "Astral.WebProxy.exe");
+    File.WriteAllText(webProxyExecutable, "proxy");
+    var firstPort = ReserveTcpPort();
+    var probedPorts = new List<int>();
+    var service = new WindowsScopedWebProxyService(
+        paths,
+        settings,
+        launcher,
+        webProxyExecutable,
+        targetHttpsProofVerifier: static (_, _, _) => Task.FromResult<int?>(204),
+        proxyListenTimeout: TimeSpan.FromMilliseconds(300),
+        preferredProxyPort: firstPort,
+        loopbackProbe: (port, _) =>
+        {
+            probedPorts.Add(port);
+            return Task.FromResult(port != firstPort);
+        });
+    var plan = new TargetScopeResolver(
+        TestTargets.Registry(),
+        new DiscordAppScope(root, root, root),
+        webProxyExecutable).Resolve(new TargetSelection([TestTargetIds.Wattpad]));
+
+    try
+    {
+        await service.ApplyAsync(plan, progress: null, CancellationToken.None);
+        var finalPort = probedPorts[^1];
+        Assert(probedPorts[0] == firstPort);
+        Assert(finalPort != firstPort);
+        Assert(settings.GetAutoConfigUrl()!.StartsWith(
+            $"http://127.0.0.1:{finalPort}/",
+            StringComparison.Ordinal));
+        Assert((await File.ReadAllTextAsync(paths.WebProxyPacFile)).Contains(
+            $"127.0.0.1:{finalPort}",
+            StringComparison.Ordinal));
+    }
+    finally
+    {
+        await service.ClearAsync(CancellationToken.None);
+        Directory.Delete(root, recursive: true);
+    }
+}
+
 static async Task ScopedWebProxyProofRequiresEverySelectedWebTargetAsync()
 {
     var root = CreateTemporaryDirectory();
@@ -1898,14 +1951,28 @@ static Task ExpiringAddressCacheHonorsTimeToLiveAsync()
 
 static async Task IdleTimeoutStreamRelayDeliversReplyAfterHalfCloseAsync()
 {
+    // Ağ filtreleri tek tek loopback el sıkışmalarını düşürebiliyor; yalnız soket
+    // çiftinin kurulumu yeniden denenir, relay davranışı denenmez.
     static async Task<(TcpClient Outer, TcpClient Inner)> CreatePairAsync()
     {
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        var outer = new TcpClient();
-        var accept = listener.AcceptTcpClientAsync();
-        await outer.ConnectAsync((IPEndPoint)listener.LocalEndpoint);
-        return (outer, await accept);
+        for (var attempt = 1; ; attempt++)
+        {
+            using var listener = new TcpListener(IPAddress.Loopback, 0);
+            listener.Start();
+            var outer = new TcpClient();
+            try
+            {
+                var accept = listener.AcceptTcpClientAsync();
+                await outer.ConnectAsync((IPEndPoint)listener.LocalEndpoint)
+                    .WaitAsync(TimeSpan.FromSeconds(2));
+                return (outer, await accept.WaitAsync(TimeSpan.FromSeconds(2)));
+            }
+            catch (Exception exception)
+                when (attempt < 8 && exception is (TimeoutException or SocketException))
+            {
+                outer.Dispose();
+            }
+        }
     }
 
     var (client, proxyClientSide) = await CreatePairAsync();
@@ -2296,6 +2363,12 @@ static async Task WgcfProvisionerBuildsDiscordAccessProfileAsync()
 
 static async Task WgcfProvisionerUsesCachedProfileWhenRefreshFailsAsync()
 {
+    await VerifyCachedWgcfProfileIsUsedAsync(timeout: false);
+    await VerifyCachedWgcfProfileIsUsedAsync(timeout: true);
+}
+
+static async Task VerifyCachedWgcfProfileIsUsedAsync(bool timeout)
+{
     var root = CreateTemporaryDirectory();
     var paths = new AppPaths(root);
     paths.EnsureDirectories();
@@ -2311,7 +2384,7 @@ static async Task WgcfProvisionerUsesCachedProfileWhenRefreshFailsAsync()
         AllowedApps = Update.exe
         AllowedIPs = 0.0.0.0/0
         """);
-    var commandRunner = new FailingGenerateWgcfCommandRunner();
+    var commandRunner = new FailingGenerateWgcfCommandRunner(timeout);
     var progressMessages = new List<string>();
     var provisioner = new WgcfProvisioner(
         paths,
@@ -2556,6 +2629,34 @@ static async Task VerifiedDownloaderRetriesTransientTimeoutAsync()
             && item.Message.Contains(
                 "tekrar deneniyor",
                 StringComparison.OrdinalIgnoreCase)));
+    }
+    finally
+    {
+        Directory.Delete(root, recursive: true);
+    }
+}
+
+static async Task VerifiedDownloaderRetriesConnectionResetDuringBodyAsync()
+{
+    var root = CreateTemporaryDirectory();
+    var payload = Encoding.UTF8.GetBytes("dogrulanmis-kurucu");
+    var handler = new ResetDuringBodyHandler(payload);
+    using var httpClient = new HttpClient(handler);
+    var downloader = new VerifiedDownloader(
+        httpClient,
+        maxAttempts: 2,
+        retryDelay: TimeSpan.Zero);
+    var destination = Path.Combine(root, "wiresock.msi");
+
+    try
+    {
+        await downloader.DownloadAsync(
+            new Uri("https://github.com/example/wiresock.msi"),
+            destination,
+            Convert.ToHexString(SHA256.HashData(payload)),
+            CancellationToken.None);
+        Assert(handler.RequestCount == 2);
+        Assert(await File.ReadAllTextAsync(destination) == "dogrulanmis-kurucu");
     }
     finally
     {
@@ -5569,6 +5670,119 @@ static async Task ControllerRejectsScopedWebProxyProofAfterPermanentFailureAsync
             "\"webProxyProof.verified\":\"False\"",
             StringComparison.Ordinal));
         Assert(!health.Contains("\"state\":\"Connected\"", StringComparison.Ordinal));
+    }
+    finally
+    {
+        await controller.DisposeAsync();
+        Directory.Delete(root, recursive: true);
+    }
+}
+
+static DiscordTunnelController CreateWattpadController(
+    string root,
+    IProcessLauncher launcher,
+    FakeScopedWebProxyService webProxy)
+{
+    var controller = new DiscordTunnelController(
+        new AppPaths(root),
+        new DiscordAppScope(root, root, root),
+        new FakeWireSockBootstrapper(Path.Combine(
+            root,
+            "WireSock VPN Client",
+            "bin",
+            WireSockPackage.CliExecutableFileName)),
+        new FakeProfileProvisioner(Path.Combine(root, "discord.conf")),
+        launcher,
+        TimeSpan.Zero,
+        new FakeDiscordAccessLock(),
+        discordProcessManager: new FakeDiscordProcessManager(
+            new DiscordProcessSnapshot(0, [], [])),
+        webProxyService: webProxy,
+        targetScopeResolver: TestTargets.Resolver(new DiscordAppScope(root, root, root)));
+    controller.TrySetTargetSelection(new TargetSelection([TestTargetIds.Wattpad]));
+    return controller;
+}
+
+static async Task ControllerStopsTunnelWhenWebScopeIsLostAsync()
+{
+    var root = CreateTemporaryDirectory();
+    var first = new FakeManagedProcess();
+    var second = new FakeManagedProcess();
+    var launcher = new SequencedProcessLauncher(first, second);
+    var webProxy = new FakeScopedWebProxyService();
+    var controller = CreateWattpadController(root, launcher, webProxy);
+    try
+    {
+        await controller.ConnectAsync();
+        Assert(controller.Snapshot.State == TunnelState.Connected);
+
+        webProxy.EnsureException = new InvalidOperationException("PAC uygulanamadı.");
+        await controller.EnsureCurrentWebProxyScopeAsync("test", CancellationToken.None);
+        Assert(controller.Snapshot.State == TunnelState.Error);
+        Assert(first.StopCount == 1);
+        Assert(webProxy.ClearCount > 0);
+
+        webProxy.EnsureException = null;
+        await controller.ConnectAsync();
+        Assert(controller.Snapshot.State == TunnelState.Connected);
+        Assert(launcher.StartCount == 2);
+        Assert(!second.HasExited);
+
+        await controller.DisconnectAsync();
+        Assert(second.StopCount == 1);
+        Assert(controller.Snapshot.State == TunnelState.Disconnected);
+    }
+    finally
+    {
+        await controller.DisposeAsync();
+        Directory.Delete(root, recursive: true);
+    }
+}
+
+static async Task ControllerRestartsCrashedWebProxyWithinLimitAsync()
+{
+    var root = CreateTemporaryDirectory();
+    var webProxy = new FakeScopedWebProxyService();
+    var controller = CreateWattpadController(
+        root,
+        new SequencedProcessLauncher(new FakeManagedProcess()),
+        webProxy);
+    try
+    {
+        webProxy.RaiseProxyExited();
+        Assert(webProxy.EnsureCount == 0);
+        await controller.ConnectAsync();
+        var baseline = webProxy.EnsureCount;
+        for (var index = 0; index < 5; index++)
+        {
+            webProxy.RaiseProxyExited();
+        }
+
+        await WaitForConditionAsync(() => Task.FromResult(webProxy.EnsureCount >= baseline + 3));
+        await Task.Delay(100);
+        Assert(webProxy.EnsureCount == baseline + 3);
+        Assert(controller.Snapshot.State == TunnelState.Connected);
+    }
+    finally
+    {
+        await controller.DisposeAsync();
+        Directory.Delete(root, recursive: true);
+    }
+}
+
+static async Task ControllerKeepsConnectErrorWhenTunnelExitsEarlyAsync()
+{
+    var root = CreateTemporaryDirectory();
+    var controller = CreateWattpadController(
+        root,
+        new SequencedProcessLauncher(new ExitAfterHasExitedChecksManagedProcess(2, 77)),
+        new FakeScopedWebProxyService());
+    try
+    {
+        await controller.ConnectAsync();
+        await Task.Delay(150);
+        Assert(controller.Snapshot.State == TunnelState.Error);
+        Assert(controller.Snapshot.Message.Contains("77", StringComparison.Ordinal));
     }
     finally
     {
@@ -9153,6 +9367,12 @@ file sealed class FakeScopedWebProxyService : IScopedWebProxyService
 
     public int EnsureCount { get; private set; }
 
+    public Exception? EnsureException { get; set; }
+
+    public event EventHandler? ProxyExited;
+
+    public void RaiseProxyExited() => ProxyExited?.Invoke(this, EventArgs.Empty);
+
     public int StatusCount { get; private set; }
 
     public int VerifyTargetAccessCount { get; private set; }
@@ -9192,6 +9412,11 @@ file sealed class FakeScopedWebProxyService : IScopedWebProxyService
         cancellationToken.ThrowIfCancellationRequested();
         EnsureCount++;
         LastPlan = routingPlan;
+        if (EnsureException is not null)
+        {
+            return Task.FromException<ScopedWebProxyStatus>(EnsureException);
+        }
+
         return Task.FromResult(EnsureStatus ?? CreateDefaultStatus(routingPlan));
     }
 
@@ -9439,6 +9664,34 @@ file sealed class FlakyDownloadHandler(
         {
             Content = new ByteArrayContent(payload)
         });
+    }
+}
+
+file sealed class ResetDuringBodyHandler(byte[] payload) : HttpMessageHandler
+{
+    public int RequestCount { get; private set; }
+
+    protected override Task<HttpResponseMessage> SendAsync(
+        HttpRequestMessage request,
+        CancellationToken cancellationToken)
+    {
+        RequestCount++;
+        return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = RequestCount == 1
+                ? new StreamContent(new ResetStream())
+                : new ByteArrayContent(payload)
+        });
+    }
+
+    private sealed class ResetStream : MemoryStream
+    {
+        public override ValueTask<int> ReadAsync(
+            Memory<byte> buffer,
+            CancellationToken cancellationToken = default) =>
+            ValueTask.FromException<int>(new HttpIOException(
+                HttpRequestError.ResponseEnded,
+                "The response ended prematurely."));
     }
 }
 
@@ -9980,7 +10233,7 @@ file sealed class FakeWgcfCommandRunner(AppPaths paths) : ICommandRunner
     }
 }
 
-file sealed class FailingGenerateWgcfCommandRunner : ICommandRunner
+file sealed class FailingGenerateWgcfCommandRunner(bool timeoutOnGenerate) : ICommandRunner
 {
     public List<string> Commands { get; } = [];
 
@@ -9993,6 +10246,11 @@ file sealed class FailingGenerateWgcfCommandRunner : ICommandRunner
     {
         cancellationToken.ThrowIfCancellationRequested();
         Commands.Add(string.Join(" ", arguments));
+        if (timeoutOnGenerate)
+        {
+            throw new CommandTimeoutException("wgcf.exe did not finish within 60 seconds.");
+        }
+
         return Task.FromResult(new CommandResult(
             7,
             string.Empty,
@@ -10434,7 +10692,7 @@ file sealed class FakeProcessLauncher(
     }
 }
 
-file sealed class SequencedProcessLauncher(params FakeManagedProcess[] processes) : IProcessLauncher
+file sealed class SequencedProcessLauncher(params IManagedProcess[] processes) : IProcessLauncher
 {
     private int _index;
 

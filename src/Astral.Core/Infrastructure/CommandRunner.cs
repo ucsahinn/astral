@@ -51,7 +51,7 @@ public sealed class CommandRunner : ICommandRunner
         catch (OperationCanceledException) when (timeoutSource.IsCancellationRequested)
         {
             TryKill(process);
-            throw new TimeoutException(
+            throw new CommandTimeoutException(
                 $"{Path.GetFileName(executable)} did not finish within {timeout.TotalSeconds:0} seconds.");
         }
         catch
@@ -78,5 +78,23 @@ public sealed class CommandRunner : ICommandRunner
         catch (InvalidOperationException)
         {
         }
+    }
+}
+
+/// <summary>Yardımcı bir sürecin (indirmenin değil) süresinde bitmediğini belirtir.</summary>
+public sealed class CommandTimeoutException : TimeoutException
+{
+    public CommandTimeoutException()
+    {
+    }
+
+    public CommandTimeoutException(string message)
+        : base(message)
+    {
+    }
+
+    public CommandTimeoutException(string message, Exception innerException)
+        : base(message, innerException)
+    {
     }
 }
