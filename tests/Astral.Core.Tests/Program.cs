@@ -57,6 +57,7 @@ var tests = new (string Name, Func<Task> Run)[]
     ("Web proxy erken kapanırsa PAC uygulanmaz", ScopedWebProxyRejectsExitedProcessBeforeApplyingPacAsync),
     ("Web proxy kanıtı CONNECT 200 sonrası hedef TLS akışı yoksa reddeder", ScopedWebProxyProofRejectsConnectOnlyFalsePositiveAsync),
     ("Web proxy ulaşılamayan porttan başka porta geçer", ScopedWebProxyMovesAwayFromUnreachablePortAsync),
+    ("Loopback dinleyicisinin sahibi doğru süreçtir", LoopbackListenerReportsOwnerAsync),
     ("Web proxy kanıtı seçili her web hedefinden başarı ister", ScopedWebProxyProofRequiresEverySelectedWebTargetAsync),
     ("Web proxy kanıtı doğrulanan hedef kimliklerini tanıya yazar", ScopedWebProxyProofWritesVerifiedTargetIdsAsync),
     ("Web proxy kanıtı toplu hedeflerde seri beklemeye dönmez", ScopedWebProxyProofKeepsBoundedParallelismAsync),
@@ -1532,6 +1533,17 @@ static async Task ScopedWebProxyRejectsExitedProcessBeforeApplyingPacAsync()
         await service.ClearAsync(CancellationToken.None);
         Directory.Delete(root, recursive: true);
     }
+}
+
+static Task LoopbackListenerReportsOwnerAsync()
+{
+    using var listener = new TcpListener(IPAddress.Loopback, 0);
+    listener.Start();
+    var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+    Assert(LoopbackListener.GetOwnerProcessId(port) == Environment.ProcessId);
+    listener.Stop();
+    Assert(LoopbackListener.GetOwnerProcessId(port) is null);
+    return Task.CompletedTask;
 }
 
 static async Task ScopedWebProxyMovesAwayFromUnreachablePortAsync()
@@ -5743,9 +5755,10 @@ static async Task ControllerRestartsCrashedWebProxyWithinLimitAsync()
 {
     var root = CreateTemporaryDirectory();
     var webProxy = new FakeScopedWebProxyService();
+    var process = new FakeManagedProcess();
     var controller = CreateWattpadController(
         root,
-        new SequencedProcessLauncher(new FakeManagedProcess()),
+        new SequencedProcessLauncher(process),
         webProxy);
     try
     {
@@ -5753,15 +5766,22 @@ static async Task ControllerRestartsCrashedWebProxyWithinLimitAsync()
         Assert(webProxy.EnsureCount == 0);
         await controller.ConnectAsync();
         var baseline = webProxy.EnsureCount;
-        for (var index = 0; index < 5; index++)
+        for (var index = 1; index <= 3; index++)
         {
             webProxy.RaiseProxyExited();
+            await WaitForConditionAsync(
+                () => Task.FromResult(webProxy.EnsureCount == baseline + index));
         }
 
-        await WaitForConditionAsync(() => Task.FromResult(webProxy.EnsureCount >= baseline + 3));
-        await Task.Delay(100);
-        Assert(webProxy.EnsureCount == baseline + 3);
         Assert(controller.Snapshot.State == TunnelState.Connected);
+
+        // Dördüncü çöküşte ekran "Bağlı" kalmaz; tünel ve PAC kapatılır.
+        webProxy.RaiseProxyExited();
+        await WaitForConditionAsync(
+            () => Task.FromResult(controller.Snapshot.State == TunnelState.Error));
+        Assert(webProxy.EnsureCount == baseline + 3);
+        Assert(process.StopCount == 1);
+        Assert(webProxy.ClearCount > 0);
     }
     finally
     {

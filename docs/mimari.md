@@ -71,10 +71,12 @@ PAC örüntüsü:
 
 ```javascript
 function FindProxyForURL(url, host) {
-  if (host == "wattpad.com" || dnsDomainIs(host, "wattpad.com")) return "PROXY 127.0.0.1:18088";
+  if (host == "wattpad.com" || dnsDomainIs(host, ".wattpad.com")) return "PROXY 127.0.0.1:18088";
   return "DIRECT";
 }
 ```
+
+PAC, `Astral.WebProxy.exe` tarafından `http://127.0.0.1:<port>/proxy.pac?v=<özet>` adresinden sunulur; Chrome ve Edge `file://` PAC adreslerini kullanmaz. Uç nokta yalnız doğrudan loopback isteğini yanıtlar, siteler arası istekleri reddeder. Ayar, PowerShell başlatılmadan süreç içinden HKCU kayıt defterine yazılır ve kullanıcının önceki PAC adresi bağlantı kesilince geri yüklenir. Proxy portu dinlediği halde yerel bağlantı ulaşmıyorsa (güvenlik yazılımı tek bir portu düşürebilir) en fazla üç port denenir. Proxy çökerse dakikada en fazla üç kez yeniden başlatılır.
 
 Bu tasarımda tarayıcı süreci WireSock kapsamına girmez. Tarayıcı normal kalır; yalnız seçili domain istekleri PAC üzerinden `Astral.WebProxy.exe` sürecine yönlenir. Proxy süreci WireSock `AllowedApps` içinde olduğu için yalnız bu seçili web hedefleri tünel yoluna girer.
 
@@ -94,6 +96,10 @@ Bu tasarımda tarayıcı süreci WireSock kapsamına girmez. Tarayıcı normal k
 - QUIC/UDP/WebRTC gibi TCP CONNECT dışı yollar bu tasarımın kapsamı dışındadır.
 - Virtual-adapter modunda WireSock süreci sağlıklı kalsa bile adapter hazır değilse veya tünel başlangıç/adapter trafik kanıtı yoksa bağlantı başarılı sayılmaz; `wireSockConnectionEstablished=False` ve `wireSockTrafficDeltaObserved=False` birlikte hata kanıtıdır.
 - Presetler erişim durumunu garanti etmez; sadece hedef kapsamını tanımlar.
+
+## Güncelleme Uygulama
+
+`Astral.Updater` yeni dosyaları önce hedef klasörde `.astral-new` adıyla hazırlar, eski sürümü yedekler ve dosyaları tek tek yeniden adlandırarak değiştirir. İşlem yarıda kesilse bile `Astral.exe` eksik kalmaz; hata olursa yedek geri yüklenir. Kısa süreli dosya kilitleri yeniden denenir.
 
 ## Yayın Modeli
 

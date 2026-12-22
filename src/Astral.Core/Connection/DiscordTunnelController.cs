@@ -385,27 +385,8 @@ public sealed class DiscordTunnelController : IAsyncDisposable
 
             if (_snapshot.IsTunnelActive && routingPlan.RequiresWebProxy)
             {
-                // Hata ekranındayken tünel sahipsiz çalışmaya devam etmemeli.
-                try
-                {
-                    await StopWireSockProcessAsync(
-                        TimeSpan.FromSeconds(3),
-                        CancellationToken.None);
-                }
-                catch (Exception stopException)
-                    when (IsProcessTeardownException(stopException)
-                        || stopException is TimeoutException)
-                {
-                    // Süreç sahipli kalır; sonraki bağlan/kes işlemi yeniden dener.
-                    WriteDiagnostic("WebProxyScopeEnsureStop", stopException.ToString());
-                }
-
-                await TryClearWebProxyScopeAsync("WebProxyScopeEnsure");
-                await TryClearTunnelScopeAsync("WebProxyScopeEnsure");
-                await TryEnableAccessLockAsync("WebProxyScopeEnsure");
-                _intentionalStop = false;
-                SetStatus(
-                    TunnelState.Error,
+                await TearDownLostWebScopeAsync(
+                    "WebProxyScopeEnsure",
                     "Hedef web kapsamı doğrulanamadı.",
                     exception.ToString());
             }
@@ -1109,6 +1090,12 @@ public sealed class DiscordTunnelController : IAsyncDisposable
             arguments,
             Path.GetDirectoryName(wireSockExecutable)!,
             _paths.TunnelLog);
+        if (GetFileLength(_paths.TunnelLog) < tunnelLogStartPosition)
+        {
+            // Başlatıcı büyük günlüğü döndürdü; yeni dosya baştan okunur.
+            tunnelLogStartPosition = 0;
+        }
+
         CaptureWireSockProcessState();
         WriteWireSockProcessMarker(profilePath);
         _wireSockProcess.Exited += OnWireSockExited;
@@ -2926,6 +2913,54 @@ public sealed class DiscordTunnelController : IAsyncDisposable
         }
     }
 
+    // Kapı tutulurken çağrılır: hata ekranındayken tünel sahipsiz çalışmamalı.
+    private async Task TearDownLostWebScopeAsync(
+        string operation,
+        string message,
+        string diagnostic)
+    {
+        try
+        {
+            await StopWireSockProcessAsync(TimeSpan.FromSeconds(3), CancellationToken.None);
+        }
+        catch (Exception exception)
+            when (IsProcessTeardownException(exception) || exception is TimeoutException)
+        {
+            // Süreç sahipli kalır; sonraki bağlan/kes işlemi yeniden dener.
+            WriteDiagnostic(operation + "Stop", exception.ToString());
+        }
+
+        await TryClearWebProxyScopeAsync(operation);
+        await TryClearTunnelScopeAsync(operation);
+        await TryEnableAccessLockAsync(operation);
+        _intentionalStop = false;
+        SetStatus(TunnelState.Error, message, diagnostic);
+    }
+
+    private async Task FailAfterRepeatedWebProxyExitAsync()
+    {
+        await _operationGate.WaitAsync();
+        try
+        {
+            if (_disposed || !_snapshot.IsTunnelActive)
+            {
+                return;
+            }
+
+            _diagnostics.Warning(
+                "controller.webProxyExited",
+                "Yerel web proxy art arda kapandı; bağlantı güvenli biçimde kesiliyor.");
+            await TearDownLostWebScopeAsync(
+                "WebProxyRepeatedExit",
+                "Yerel web proxy sürekli kapanıyor.",
+                "Astral.WebProxy exited repeatedly within one minute.");
+        }
+        finally
+        {
+            _operationGate.Release();
+        }
+    }
+
     private async Task StopWireSockProcessAsync(
         TimeSpan timeout,
         CancellationToken cancellationToken)
@@ -2958,13 +2993,18 @@ public sealed class DiscordTunnelController : IAsyncDisposable
 
     private async void OnWebProxyExited(object? sender, EventArgs e)
     {
-        if (_disposed || !_snapshot.IsTunnelActive)
+        // Meşgul durumlarda da işlenir: denetim kapının arkasında sırasını bekler.
+        if (_disposed
+            || _snapshot.State is TunnelState.Disconnected
+                or TunnelState.Disconnecting
+                or TunnelState.Error)
         {
             return;
         }
 
         try
         {
+            var limitReached = false;
             var now = DateTimeOffset.UtcNow;
             lock (_webProxyRestarts)
             {
@@ -2976,10 +3016,18 @@ public sealed class DiscordTunnelController : IAsyncDisposable
 
                 if (_webProxyRestarts.Count >= MaxWebProxyRestartsPerMinute)
                 {
-                    return;
+                    limitReached = true;
                 }
+                else
+                {
+                    _webProxyRestarts.Enqueue(now);
+                }
+            }
 
-                _webProxyRestarts.Enqueue(now);
+            if (limitReached)
+            {
+                await FailAfterRepeatedWebProxyExitAsync();
+                return;
             }
 
             _diagnostics.Warning(

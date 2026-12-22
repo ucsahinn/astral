@@ -202,6 +202,11 @@ public sealed class ProcessLauncher : IProcessLauncher
                 {
                     return _exitConfirmed;
                 }
+                catch (InvalidOperationException) when (_disposed)
+                {
+                    // Tanıtıcı bırakıldı; kapandığı doğrulanmadıysa kapandı denmez.
+                    return _exitConfirmed;
+                }
                 catch (InvalidOperationException)
                 {
                     _exitConfirmed = true;
