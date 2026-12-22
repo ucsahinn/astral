@@ -1162,7 +1162,7 @@
                                VerticalAlignment="Center"
                                FontSize="11"
                                Foreground="{StaticResource SecondaryTextBrush}"
-                               Text="v2.2.45" />
+                               Text="v2.3.0" />
 
                     <TextBlock Grid.Column="4"
                                x:Name="DiagnosticsStatus"
