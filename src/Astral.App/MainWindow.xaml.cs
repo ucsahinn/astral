@@ -184,7 +184,8 @@ public partial class MainWindow : Window, IDisposable
         _diagnostics = diagnostics ?? NullAstralDiagnostics.Instance;
 
         InitializeComponent();
-        ApplyWindowScale(CalculateWindowScale(SystemParameters.WorkArea.Size));
+        ApplyWindowScale(CalculateWindowScale(
+            WorkAreaOverrideForTesting ?? SystemParameters.WorkArea.Size));
         RenderTargetCards();
         ApplyTargetSelectionSetting(_settingsStore.GetTargetSelection());
         ApplyRunInBackgroundSetting(
@@ -215,6 +216,8 @@ public partial class MainWindow : Window, IDisposable
 
     // Yüksek ölçekli ekranlarda (ör. 1920x1080, %150) sabit boyutlu pencere
     // çalışma alanına sığmaz; içerik oranı korunarak küçültülür.
+    internal static System.Windows.Size? WorkAreaOverrideForTesting { get; set; }
+
     internal static double CalculateWindowScale(System.Windows.Size workArea) =>
         Math.Clamp(Math.Min(workArea.Width / 1280, workArea.Height / 720), 0.5, 1);
 
