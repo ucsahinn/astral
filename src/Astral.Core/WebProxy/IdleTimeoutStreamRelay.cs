@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Net.Sockets;
 
 namespace Astral.Core.WebProxy;
 
@@ -38,7 +39,18 @@ public static class IdleTimeoutStreamRelay
             idleTimeout,
             relayCancellation.Token);
 
-        await Task.WhenAny(firstToSecond, secondToFirst, idleMonitor);
+        // Bir taraf göndermeyi bitirince (half-close) diğer yöndeki yanıt kesilmez;
+        // karşı uca FIN iletilir ve kalan yön idle denetimi altında tamamlanır.
+        var completed = await Task.WhenAny(firstToSecond, secondToFirst, idleMonitor);
+        if (completed != idleMonitor && completed.IsCompletedSuccessfully)
+        {
+            var remaining = completed == firstToSecond ? secondToFirst : firstToSecond;
+            if (TryShutdownSend(completed == firstToSecond ? second : first))
+            {
+                await Task.WhenAny(remaining, idleMonitor);
+            }
+        }
+
         relayCancellation.Cancel();
         try
         {
@@ -49,6 +61,25 @@ public static class IdleTimeoutStreamRelay
                 or IOException
                 or ObjectDisposedException)
         {
+        }
+    }
+
+    private static bool TryShutdownSend(Stream stream)
+    {
+        if (stream is not NetworkStream network)
+        {
+            return false;
+        }
+
+        try
+        {
+            network.Socket.Shutdown(SocketShutdown.Send);
+            return true;
+        }
+        catch (Exception exception)
+            when (exception is SocketException or ObjectDisposedException)
+        {
+            return false;
         }
     }
 

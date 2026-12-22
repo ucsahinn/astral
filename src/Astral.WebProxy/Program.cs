@@ -18,7 +18,9 @@ if (options is null)
 
 var policy = new WebProxyAccessPolicy(options.AllowedPatterns);
 var listener = new TcpListener(IPAddress.Loopback, options.Port);
-var connectionSlots = new SemaphoreSlim(64, 64);
+const int MaxConnections = 512;
+var connectionSlots = new SemaphoreSlim(MaxConnections, MaxConnections);
+var pacScript = ProxyPacScriptBuilder.Build(options.AllowedPatterns, "127.0.0.1", options.Port);
 using var shutdown = new CancellationTokenSource();
 Console.CancelKeyPress += (_, eventArgs) =>
 {
@@ -59,8 +61,18 @@ try
                 await HandleClientAsync(
                     client,
                     policy,
+                    options.Port,
+                    pacScript,
                     options.RelayIdleTimeout,
                     shutdown.Token);
+            }
+            catch (Exception exception)
+                when (exception is IOException
+                    or SocketException
+                    or ObjectDisposedException
+                    or OperationCanceledException)
+            {
+                // İstemci yanıtı beklemeden kapattı.
             }
             finally
             {
@@ -82,6 +94,8 @@ return 0;
 static async Task HandleClientAsync(
     TcpClient client,
     WebProxyAccessPolicy policy,
+    int port,
+    string pacScript,
     TimeSpan relayIdleTimeout,
     CancellationToken cancellationToken)
 {
@@ -131,6 +145,14 @@ static async Task HandleClientAsync(
         }
 
         var method = parts[0];
+        if (PacEndpoint.IsPacRequest(method, parts[1]))
+        {
+            await clientStream.WriteAsync(
+                PacEndpoint.CreateResponse(lines.Skip(1), port, pacScript),
+                cancellationToken);
+            return;
+        }
+
         if (method.Equals("CONNECT", StringComparison.OrdinalIgnoreCase))
         {
             await HandleConnectAsync(
@@ -238,7 +260,11 @@ static async Task HandleHttpAsync(
     }
 
     await using var upstreamStream = upstream.GetStream();
-    await requestHead.WriteToAsync(upstreamStream, cancellationToken);
+    var singleRequest = requestHead with
+    {
+        HeaderBytes = HttpConnectionHeader.ForceClose(requestHead.HeaderBytes)
+    };
+    await singleRequest.WriteToAsync(upstreamStream, cancellationToken);
     await IdleTimeoutStreamRelay.RelayAsync(
         clientStream,
         upstreamStream,
@@ -502,8 +528,20 @@ file static class UpstreamConnector
             UseProxy = false
         })
     {
-        Timeout = TimeSpan.FromSeconds(4)
+        Timeout = TimeSpan.FromSeconds(2)
     };
+
+    // IP adresiyle erişim, cloudflare-dns.com adının sistem DNS'inde
+    // zehirlenmesinden etkilenmez.
+    private static readonly string[] DohEndpoints =
+    [
+        "https://1.1.1.1/dns-query",
+        "https://cloudflare-dns.com/dns-query"
+    ];
+    private const int MaxConnectCandidates = 6;
+    private static readonly TimeSpan ConnectStagger = TimeSpan.FromMilliseconds(300);
+    private static readonly TimeSpan BypassResolverBudget = TimeSpan.FromSeconds(5);
+    private static readonly ExpiringAddressCache BypassCache = new();
 
     public static async Task<TcpClient> ConnectAsync(
         string host,
@@ -592,10 +630,11 @@ file static class UpstreamConnector
         int port,
         CancellationToken cancellationToken)
     {
-        Exception? lastFailure = null;
         var publicAddresses = addresses
             .Where(WebProxyEndpointPolicy.IsPublicAddress)
             .Distinct()
+            .OrderBy(address => address.AddressFamily is AddressFamily.InterNetwork ? 0 : 1)
+            .Take(MaxConnectCandidates)
             .ToArray();
         if (publicAddresses.Length == 0)
         {
@@ -603,64 +642,131 @@ file static class UpstreamConnector
                 "Astral.WebProxy resolved only non-public upstream addresses.");
         }
 
-        foreach (var address in publicAddresses)
+        try
         {
-            var client = new TcpClient
-            {
-                NoDelay = true
-            };
-            try
-            {
-                await client.ConnectAsync(address, port, cancellationToken);
-                Console.Error.WriteLine(
-                    $"Astral.WebProxy upstream connected: {ProxyLogSanitizer.SanitizeHost(host)}");
-                return client;
-            }
-            catch (Exception exception) when (exception is SocketException or IOException)
-            {
-                lastFailure = exception;
-                client.Dispose();
-            }
+            return await StaggeredConnector.ConnectAsync(
+                publicAddresses,
+                async (address, attemptCancellation) =>
+                {
+                    var client = new TcpClient(address.AddressFamily)
+                    {
+                        NoDelay = true
+                    };
+                    try
+                    {
+                        await client.ConnectAsync(address, port, attemptCancellation);
+                        Console.Error.WriteLine(
+                            $"Astral.WebProxy upstream connected: {ProxyLogSanitizer.SanitizeHost(host)}");
+                        return client;
+                    }
+                    catch
+                    {
+                        client.Dispose();
+                        throw;
+                    }
+                },
+                ConnectStagger,
+                cancellationToken);
         }
-
-        throw new IOException(
-            $"Astral.WebProxy upstream address connection failed for {ProxyLogSanitizer.SanitizeHost(host)}.",
-            lastFailure);
+        catch (IOException exception)
+        {
+            BypassCache.Remove(host);
+            throw new IOException(
+                $"Astral.WebProxy upstream address connection failed for {ProxyLogSanitizer.SanitizeHost(host)}.",
+                exception.InnerException);
+        }
     }
 
     private static async Task<IReadOnlyList<IPAddress>> ResolveBypassSystemDnsAsync(
         string host,
         CancellationToken cancellationToken)
     {
-        var addresses = new Dictionary<string, IPAddress>(StringComparer.OrdinalIgnoreCase);
-        await TryAddDohAnswersAsync(host, "A", addresses, cancellationToken);
-        await TryAddDohAnswersAsync(host, "AAAA", addresses, cancellationToken);
-        if (addresses.Count > 0)
+        if (BypassCache.TryGet(host, out var cached))
         {
-            return addresses.Values.ToArray();
+            return cached;
         }
 
-        await AddUdpDnsAnswersAsync(host, DnsRecordTypeA, addresses, cancellationToken);
-        await AddUdpDnsAnswersAsync(host, DnsRecordTypeAaaa, addresses, cancellationToken);
-        return addresses.Values.ToArray();
-    }
-
-    private static async Task TryAddDohAnswersAsync(
-        string host,
-        string recordType,
-        Dictionary<string, IPAddress> addresses,
-        CancellationToken cancellationToken)
-    {
+        // Çözümleme bütçesi bağlantı bütçesinden kısadır; DoH engelliyse sistem
+        // DNS'i ile denemeye süre kalır.
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        budget.CancelAfter(BypassResolverBudget);
+        IReadOnlyList<IPAddress> addresses = [];
+        var timeToLive = ExpiringAddressCache.FailureTimeToLive;
         try
         {
-            await AddDohAnswersAsync(host, recordType, addresses, cancellationToken);
+            var answers = await Task.WhenAll(
+                ResolveDohAsync(host, "A", budget.Token),
+                ResolveDohAsync(host, "AAAA", budget.Token));
+            addresses = answers.SelectMany(answer => answer.Addresses).ToArray();
+            if (addresses.Count > 0)
+            {
+                timeToLive = answers
+                    .Where(answer => answer.Addresses.Count > 0)
+                    .Min(answer => answer.TimeToLive);
+            }
+            else
+            {
+                var udpAnswers = await Task.WhenAll(
+                    ResolveUdpAsync(host, DnsRecordTypeA, budget.Token),
+                    ResolveUdpAsync(host, DnsRecordTypeAaaa, budget.Token));
+                addresses = udpAnswers.SelectMany(answer => answer).ToArray();
+                if (addresses.Count > 0)
+                {
+                    timeToLive = ExpiringAddressCache.MinimumTimeToLive;
+                }
+            }
         }
-        catch (Exception exception) when (IsRecoverableResolverFailure(exception, cancellationToken))
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
         }
+
+        BypassCache.Set(host, addresses, timeToLive);
+        return addresses;
     }
 
-    private static async Task AddDohAnswersAsync(
+    private static async Task<IReadOnlyCollection<IPAddress>> ResolveUdpAsync(
+        string host,
+        ushort recordType,
+        CancellationToken cancellationToken)
+    {
+        var addresses = new Dictionary<string, IPAddress>(StringComparer.OrdinalIgnoreCase);
+        await AddUdpDnsAnswersAsync(host, recordType, addresses, cancellationToken);
+        return addresses.Values;
+    }
+
+    private static async Task<(IReadOnlyCollection<IPAddress> Addresses, TimeSpan TimeToLive)>
+        ResolveDohAsync(
+            string host,
+            string recordType,
+            CancellationToken cancellationToken)
+    {
+        foreach (var endpoint in DohEndpoints)
+        {
+            var addresses = new Dictionary<string, IPAddress>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                var timeToLive = await AddDohAnswersAsync(
+                    endpoint,
+                    host,
+                    recordType,
+                    addresses,
+                    cancellationToken);
+                if (timeToLive is { } answered)
+                {
+                    return (addresses.Values, answered);
+                }
+            }
+            catch (Exception exception) when (IsRecoverableResolverFailure(exception, cancellationToken))
+            {
+            }
+        }
+
+        return ([], TimeSpan.Zero);
+    }
+
+    // Sunucu geçerli bir yanıt verdiyse TTL, vermediyse null döner.
+    private static async Task<TimeSpan?> AddDohAnswersAsync(
+        string endpoint,
         string host,
         string recordType,
         Dictionary<string, IPAddress> addresses,
@@ -668,7 +774,7 @@ file static class UpstreamConnector
     {
         using var request = new HttpRequestMessage(
             HttpMethod.Get,
-            "https://cloudflare-dns.com/dns-query?name=" +
+            endpoint + "?name=" +
             Uri.EscapeDataString(host.Trim().TrimEnd('.')) +
             "&type=" +
             recordType);
@@ -677,7 +783,7 @@ file static class UpstreamConnector
         using var response = await DnsClient.SendAsync(request, cancellationToken);
         if (!response.IsSuccessStatusCode)
         {
-            return;
+            return null;
         }
 
         await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
@@ -689,15 +795,16 @@ file static class UpstreamConnector
             && status.ValueKind == JsonValueKind.Number
             && status.GetInt32() != 0)
         {
-            return;
+            return null;
         }
 
         if (!document.RootElement.TryGetProperty("Answer", out var answers)
             || answers.ValueKind != JsonValueKind.Array)
         {
-            return;
+            return TimeSpan.Zero;
         }
 
+        var seconds = int.MaxValue;
         foreach (var answer in answers.EnumerateArray())
         {
             if (!answer.TryGetProperty("type", out var type)
@@ -714,8 +821,15 @@ file static class UpstreamConnector
                 && IPAddress.TryParse(rawAddress, out var address))
             {
                 addresses[address.ToString()] = address;
+                if (answer.TryGetProperty("TTL", out var ttl)
+                    && ttl.TryGetInt32(out var ttlSeconds))
+                {
+                    seconds = Math.Min(seconds, ttlSeconds);
+                }
             }
         }
+
+        return TimeSpan.FromSeconds(seconds == int.MaxValue ? 0 : seconds);
     }
 
     private static async Task AddUdpDnsAnswersAsync(
@@ -740,7 +854,7 @@ file static class UpstreamConnector
                 await udp.SendAsync(query, query.Length);
 
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-                timeout.CancelAfter(TimeSpan.FromSeconds(2));
+                timeout.CancelAfter(TimeSpan.FromSeconds(1));
                 var response = await udp.ReceiveAsync(timeout.Token);
                 AddUdpDnsResponseAnswers(
                     response.Buffer,

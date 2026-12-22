@@ -5,10 +5,14 @@ namespace Astral.Core.WebProxy;
 
 public static class WebProxyEndpointPolicy
 {
+    // Discord ses ve medya sunucuları 443 dışındaki TLS portlarını da kullanır.
+    // Host allowlist'i ve herkese açık adres denetimi bu portlarda da geçerlidir.
+    private static readonly int[] TlsPorts = [443, 2053, 2083, 2087, 2096, 8443];
+
     public static bool IsAllowedPort(string method, int port)
     {
         return method.Equals("CONNECT", StringComparison.OrdinalIgnoreCase)
-            ? port == 443
+            ? TlsPorts.Contains(port)
             : port == 80;
     }
 
