@@ -12,6 +12,8 @@ internal static class AstralUpdater
 {
     private static readonly TimeSpan ProcessExitTimeout = TimeSpan.FromSeconds(90);
     private static readonly TimeSpan FailureWindowTimeout = TimeSpan.FromMinutes(10);
+    private const string StagedSuffix = ".astral-new";
+    private const int FileOperationAttempts = 6;
 
     public static async Task<int> RunAsync(
         string[] args,
@@ -199,26 +201,13 @@ internal static class AstralUpdater
             .Select(file => UpdatePackageValidator.NormalizeRelativePath(file.Path))
             .Where(path => !filesToInstall.Contains(path))
             .ToArray() ?? [];
+        var staged = new List<(string Staged, string Destination)>();
 
         try
         {
-            foreach (var relativePath in filesToInstall.Concat(staleFiles)
-                         .Distinct(StringComparer.OrdinalIgnoreCase)
-                         .OrderBy(path => path, StringComparer.OrdinalIgnoreCase))
-            {
-                BackupTargetFile(targetRoot, backupRoot, relativePath, backups);
-            }
-
-            var installIndex = 0;
-            var installCount = Math.Max(1, newManifest.Files.Count);
+            // 1) Yeni dosyalar hedefin yanına hazırlanır; kurulum henüz değişmez.
             foreach (var file in newManifest.Files)
             {
-                installIndex++;
-                var installPercent = 58 + (installIndex * 28d / installCount);
-                progress.Report(
-                    Math.Min(86, installPercent),
-                    "Dosyalar güncelleniyor",
-                    FormatInstallDetail(file.Path, installIndex, installCount));
                 var relativePath = UpdatePackageValidator.NormalizeRelativePath(file.Path);
                 var source = UpdatePackageValidator.GetSafePath(
                     payloadDirectory,
@@ -228,12 +217,43 @@ internal static class AstralUpdater
                     relativePath);
                 Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
                 RejectReparsePointsInExistingAncestors(targetRoot, destination);
+                var stagedPath = destination + StagedSuffix;
+                staged.Add((stagedPath, destination));
+                RetryFileOperation(() => File.Copy(source, stagedPath, overwrite: true));
+            }
+
+            // 2) Eski sürüm yerinde kalırken yedeklenir.
+            foreach (var relativePath in filesToInstall.Concat(staleFiles)
+                         .Distinct(StringComparer.OrdinalIgnoreCase)
+                         .OrderBy(path => path, StringComparer.OrdinalIgnoreCase))
+            {
+                BackupTargetFile(targetRoot, backupRoot, relativePath, backups);
+            }
+
+            var installIndex = 0;
+            var installCount = Math.Max(1, newManifest.Files.Count);
+            // 3) Her dosya aynı birimde yeniden adlandırılarak değiştirilir; güncelleme
+            // yarıda kesilse bile hiçbir dosya eksik kalmaz.
+            foreach (var (stagedPath, destination) in staged)
+            {
+                installIndex++;
+                var installPercent = 58 + (installIndex * 28d / installCount);
+                progress.Report(
+                    Math.Min(86, installPercent),
+                    "Dosyalar güncelleniyor",
+                    FormatInstallDetail(destination, installIndex, installCount));
                 if (!backups.ContainsKey(destination))
                 {
                     copiedWithoutBackup.Add(destination);
                 }
 
-                File.Copy(source, destination, overwrite: true);
+                ReplaceFile(stagedPath, destination, log);
+            }
+
+            foreach (var relativePath in staleFiles)
+            {
+                var stalePath = UpdatePackageValidator.GetSafePath(targetRoot, relativePath);
+                RetryFileOperation(() => File.Delete(stalePath));
             }
 
             progress.Report(
@@ -269,6 +289,88 @@ internal static class AstralUpdater
             }
 
             throw;
+        }
+        finally
+        {
+            DeleteReplacedFiles(targetRoot);
+            foreach (var (stagedPath, _) in staged)
+            {
+                try
+                {
+                    File.Delete(stagedPath);
+                }
+                catch (Exception exception)
+                    when (exception is IOException or UnauthorizedAccessException)
+                {
+                    log.Write("Could not remove staged file: " + exception.Message);
+                }
+            }
+        }
+    }
+
+    private static void ReplaceFile(string stagedPath, string destination, UpdateLog log)
+    {
+        try
+        {
+            RetryFileOperation(() => File.Move(stagedPath, destination, overwrite: true));
+        }
+        catch (Exception exception)
+            when (exception is (IOException or UnauthorizedAccessException)
+                && File.Exists(destination))
+        {
+            // Çalışan bir exe'nin üzerine yazılamaz ama adı değiştirilebilir.
+            var aside = destination + "." + Guid.NewGuid().ToString("N") + ".astral-old";
+            File.Move(destination, aside);
+            try
+            {
+                File.Move(stagedPath, destination);
+            }
+            catch
+            {
+                File.Move(aside, destination);
+                throw;
+            }
+
+            log.Write("Replaced a file that was still in use: " + Path.GetFileName(destination));
+        }
+    }
+
+    private static void DeleteReplacedFiles(string targetRoot)
+    {
+        foreach (var path in Directory.EnumerateFiles(
+                     targetRoot,
+                     "*.astral-old",
+                     SearchOption.AllDirectories))
+        {
+            try
+            {
+                File.Delete(path);
+            }
+            catch (Exception exception)
+                when (exception is IOException or UnauthorizedAccessException)
+            {
+                // Hâlâ kullanımda; sonraki güncellemede silinir.
+            }
+        }
+    }
+
+    // Virüs tarayıcısı veya kapanmakta olan yardımcı süreç dosyayı kısa süre tutabilir.
+    private static void RetryFileOperation(Action operation)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                operation();
+                return;
+            }
+            catch (Exception exception)
+                when (attempt < FileOperationAttempts
+                    && exception is (IOException or UnauthorizedAccessException)
+                    && exception is not (FileNotFoundException or DirectoryNotFoundException))
+            {
+                Thread.Sleep(100 * attempt);
+            }
         }
     }
 
@@ -335,7 +437,7 @@ internal static class AstralUpdater
 
         var backup = UpdatePackageValidator.GetSafePath(backupRoot, relativePath);
         Directory.CreateDirectory(Path.GetDirectoryName(backup)!);
-        File.Move(source, backup, overwrite: true);
+        RetryFileOperation(() => File.Copy(source, backup, overwrite: true));
         backups[source] = backup;
     }
 
@@ -435,7 +537,7 @@ internal static class AstralUpdater
             {
                 if (File.Exists(path))
                 {
-                    File.Delete(path);
+                    RetryFileOperation(() => File.Delete(path));
                 }
             }
             catch (Exception exception)
@@ -450,7 +552,8 @@ internal static class AstralUpdater
             try
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(item.Key)!);
-                File.Move(item.Value, item.Key, overwrite: true);
+                RetryFileOperation(() =>
+                    File.Move(item.Value, item.Key, overwrite: true));
             }
             catch (Exception exception)
             {
@@ -546,7 +649,6 @@ internal sealed class UpdateLog
     public UpdateLog(string path)
     {
         _path = path;
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
     }
 
     public void Write(string message)
@@ -555,7 +657,16 @@ internal sealed class UpdateLog
         var line = string.Create(
             System.Globalization.CultureInfo.InvariantCulture,
             $"{DateTimeOffset.Now:O} {redacted}");
-        File.AppendAllText(_path, line + Environment.NewLine);
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
+            File.AppendAllText(_path, line + Environment.NewLine);
+        }
+        catch (Exception exception)
+            when (exception is IOException or UnauthorizedAccessException)
+        {
+            // Günlük yazılamaması güncellemeyi veya geri almayı durdurmamalı.
+        }
     }
 }
 

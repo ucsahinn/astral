@@ -677,7 +677,12 @@ public sealed class AppUpdateService
             "applicator-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(applicatorDirectory);
 
+        // Uygulama klasöründeki (ör. İndirilenler) ilgisiz dosyalar kopyalanmaz.
+        var packagedFiles = ReadPackagedFiles(sourceDirectory);
         var updaterFiles = EnumerateApplicatorFiles(sourceDirectory)
+            .Where(path => packagedFiles is null
+                || packagedFiles.Contains(UpdatePackageValidator.NormalizeRelativePath(
+                    Path.GetRelativePath(sourceDirectory, path))))
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToArray();
 
@@ -710,6 +715,28 @@ public sealed class AppUpdateService
         }
 
         return applicatorPath;
+    }
+
+    private static HashSet<string>? ReadPackagedFiles(string sourceDirectory)
+    {
+        try
+        {
+            var files = UpdatePackageValidator.TryReadManifest(sourceDirectory)?
+                .Files
+                .Select(file => UpdatePackageValidator.NormalizeRelativePath(file.Path))
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            return files is not null && files.Contains(UpdaterExecutableName)
+                ? files
+                : null;
+        }
+        catch (Exception exception)
+            when (exception is IOException
+                or UnauthorizedAccessException
+                or InvalidDataException
+                or JsonException)
+        {
+            return null;
+        }
     }
 
     private static IEnumerable<string> EnumerateApplicatorFiles(string sourceDirectory)

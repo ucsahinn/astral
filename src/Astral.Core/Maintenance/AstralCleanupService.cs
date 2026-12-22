@@ -25,6 +25,13 @@ public sealed class AstralCleanupService
         _allowNonDefaultDataRoots = allowNonDefaultDataRoots;
     }
 
+    /// <summary>
+    /// Kaldırma adımlarından önce çağrılır; sonraki bir adım başarısız olsa bile
+    /// kullanıcı engellenmiş hedeflerle baş başa kalmaz.
+    /// </summary>
+    public Task RemoveAccessLockAsync(CancellationToken cancellationToken) =>
+        _accessLock.RemoveAsync(cancellationToken);
+
     public async Task CleanProfileAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();

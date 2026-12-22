@@ -1,10 +1,17 @@
+using System.Diagnostics;
 using System.Reflection;
+using System.Runtime.CompilerServices;
+using Astral.Core.Updates;
 
 var tests = new (string Name, Action Run)[]
 {
     ("Rollback silme hatasinda diger dosyalari geri yukler ve fail-closed davranir", RollbackDeleteFailureIsFailClosed),
     ("Rollback geri tasima hatasinda karisik durum uyarisi verir", RollbackMoveFailureReportsMixedState),
-    ("Apply sonrasi yeniden baslatma hatasi eski surum korundu demez", RelaunchFailureReportsAppliedState)
+    ("Apply sonrasi yeniden baslatma hatasi eski surum korundu demez", RelaunchFailureReportsAppliedState),
+    ("Guncelleme dosyalari yerinde degistirir ve eskileri kaldirir", ApplyReplacesFilesInPlace),
+    ("Yarida kalan guncelleme eski surumu eksiksiz geri getirir", FailedApplyRestoresEveryFile),
+    ("Calisan exe guncellemeyi durdurmaz", RunningExecutableIsReplaced),
+    ("Gunluk yazilamazsa geri alma yine calisir", RollbackWorksWithoutLog)
 };
 
 var failures = new List<string>();
@@ -105,6 +112,131 @@ static void RelaunchFailureReportsAppliedState()
     Assert(
         !detail.Contains("Mevcut sürüm korundu", StringComparison.OrdinalIgnoreCase),
         "Apply sonrasi hata yanlislikla eski surumun korundugunu iddia etti.");
+}
+
+static void ApplyReplacesFilesInPlace()
+{
+    using var fixture = new RollbackFixture();
+    var (payload, target, manifest) = CreateApplyFixture(fixture);
+    var error = InvokeApplyPayload(payload, target, manifest, fixture.LogPath);
+    Assert(error is null, "Guncelleme uygulanamadi: " + error);
+    Assert(File.ReadAllText(Path.Combine(target, "Astral.exe")) == "yeni-exe", "Exe yenilenmedi.");
+    Assert(File.ReadAllText(Path.Combine(target, "yeni.dll")) == "yeni-dll", "Yeni dosya kopyalanmadi.");
+    Assert(!File.Exists(Path.Combine(target, "eski.dll")), "Eski surum dosyasi kaldi.");
+    Assert(File.ReadAllText(Path.Combine(target, "kullanici.txt")) == "bana-ait", "Kullanici dosyasi degisti.");
+    AssertNoStagedFiles(target);
+}
+
+static void FailedApplyRestoresEveryFile()
+{
+    using var fixture = new RollbackFixture();
+    var (payload, target, manifest) = CreateApplyFixture(fixture);
+    Exception? error;
+    // Okunabilir ama degistirilemez dosya: exe degistikten sonra uygulama yarida kalir.
+    using (new FileStream(
+        fixture.CreateFile("target/yeni.dll", "onceki-dll"),
+        FileMode.Open,
+        FileAccess.Read,
+        FileShare.Read))
+    {
+        error = InvokeApplyPayload(payload, target, manifest, fixture.LogPath);
+    }
+
+    Assert(error is not null, "Kilitli dosya hatasi yutuldu.");
+    Assert(File.ReadAllText(Path.Combine(target, "Astral.exe")) == "eski-exe", "Exe geri gelmedi.");
+    Assert(File.ReadAllText(Path.Combine(target, "yeni.dll")) == "onceki-dll", "Kilitli dosya bozuldu.");
+    Assert(File.ReadAllText(Path.Combine(target, "eski.dll")) == "eski-dll", "Eski dosya kayboldu.");
+    AssertNoStagedFiles(target);
+}
+
+static void RunningExecutableIsReplaced()
+{
+    using var fixture = new RollbackFixture();
+    var (payload, target, manifest) = CreateApplyFixture(fixture);
+    var running = Path.Combine(target, "yeni.dll");
+    File.Copy(
+        Path.Combine(Environment.SystemDirectory, "ping.exe"),
+        running,
+        overwrite: true);
+    using var process = Process.Start(new ProcessStartInfo(running, "-n 30 127.0.0.1")
+    {
+        UseShellExecute = false,
+        CreateNoWindow = true,
+        RedirectStandardOutput = true
+    })!;
+    try
+    {
+        var error = InvokeApplyPayload(payload, target, manifest, fixture.LogPath);
+        Assert(error is null, "Calisan dosya guncellemeyi durdurdu: " + error);
+        Assert(File.ReadAllText(running) == "yeni-dll", "Calisan dosya yenilenmedi.");
+        AssertNoStagedFiles(target);
+    }
+    finally
+    {
+        process.Kill();
+        process.WaitForExit();
+    }
+}
+
+static void RollbackWorksWithoutLog()
+{
+    using var fixture = new RollbackFixture();
+    var destination = fixture.CreateFile("target/a.dll", "yarim");
+    var backup = fixture.CreateFile("backup/a.dll", "eski");
+    // Gunluk yolu bir klasor: her yazma denemesi basarisiz olur.
+    var error = InvokeRestoreBackup(
+        new Dictionary<string, string> { [destination] = backup },
+        [Path.Combine(fixture.Root, "target")],
+        fixture.Root);
+    Assert(error is null, "Gunluk hatasi geri almayi bozdu: " + error);
+    Assert(File.ReadAllText(destination) == "eski", "Yedek geri yuklenmedi.");
+}
+
+static void AssertNoStagedFiles(string target) =>
+    Assert(
+        !Directory.EnumerateFiles(target, "*.astral-new", SearchOption.AllDirectories).Any(),
+        "Hazirlik dosyasi kaldi.");
+
+static (string Payload, string Target, UpdateManifest Manifest) CreateApplyFixture(
+    RollbackFixture fixture)
+{
+    var target = Path.GetDirectoryName(fixture.CreateFile("target/Astral.exe", "eski-exe"))!;
+    fixture.CreateFile("target/eski.dll", "eski-dll");
+    UpdatePackageValidator.WriteManifest(target, "1.0.0");
+    fixture.CreateFile("target/kullanici.txt", "bana-ait");
+    var payload = Path.GetDirectoryName(
+        fixture.CreateFile("staging/payload/Astral.exe", "yeni-exe"))!;
+    fixture.CreateFile("staging/payload/yeni.dll", "yeni-dll");
+    UpdatePackageValidator.WriteManifest(payload, "1.0.1");
+    return (payload, target, UpdatePackageValidator.TryReadManifest(payload)!);
+}
+
+static Exception? InvokeApplyPayload(
+    string payload,
+    string target,
+    UpdateManifest manifest,
+    string logPath)
+{
+    const BindingFlags Any =
+        BindingFlags.Static | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+    var assembly = LoadUpdaterAssembly();
+    var log = Activator.CreateInstance(
+        assembly.GetType("UpdateLog", throwOnError: true)!, Any, null, [logPath], null)!;
+    // Pencere acmayan, kapatilmis ilerleme gostergesi.
+    var presenterType = assembly.GetType("UpdateProgressPresenter", throwOnError: true)!;
+    var presenter = RuntimeHelpers.GetUninitializedObject(presenterType);
+    presenterType.GetField("_disposed", Any)!.SetValue(presenter, true);
+    try
+    {
+        assembly.GetType("AstralUpdater", throwOnError: true)!
+            .GetMethod("ApplyPayload", Any)!
+            .Invoke(null, [payload, target, manifest, "Astral.exe", "1.0.1", null, log, presenter]);
+        return null;
+    }
+    catch (TargetInvocationException exception)
+    {
+        return exception.InnerException ?? exception;
+    }
 }
 
 static Exception? InvokeRestoreBackup(
