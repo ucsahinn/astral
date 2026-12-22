@@ -58,6 +58,7 @@ var tests = new (string Name, Func<Task> Run)[]
     ("Web proxy kanıtı CONNECT 200 sonrası hedef TLS akışı yoksa reddeder", ScopedWebProxyProofRejectsConnectOnlyFalsePositiveAsync),
     ("Web proxy ulaşılamayan porttan başka porta geçer", ScopedWebProxyMovesAwayFromUnreachablePortAsync),
     ("Loopback dinleyicisinin sahibi doğru süreçtir", LoopbackListenerReportsOwnerAsync),
+    ("Korumalı klasör yalnız yönetici sahipliğine güvenir", ProtectedFolderTrustsOnlyAdministratorOwnerAsync),
     ("Web proxy kanıtı seçili her web hedefinden başarı ister", ScopedWebProxyProofRequiresEverySelectedWebTargetAsync),
     ("Web proxy kanıtı doğrulanan hedef kimliklerini tanıya yazar", ScopedWebProxyProofWritesVerifiedTargetIdsAsync),
     ("Web proxy kanıtı toplu hedeflerde seri beklemeye dönmez", ScopedWebProxyProofKeepsBoundedParallelismAsync),
@@ -1533,6 +1534,35 @@ static async Task ScopedWebProxyRejectsExitedProcessBeforeApplyingPacAsync()
         await service.ClearAsync(CancellationToken.None);
         Directory.Delete(root, recursive: true);
     }
+}
+
+static Task ProtectedFolderTrustsOnlyAdministratorOwnerAsync()
+{
+    if (!OperatingSystem.IsWindows())
+    {
+        return Task.CompletedTask;
+    }
+
+    using var identity = System.Security.Principal.WindowsIdentity.GetCurrent();
+    Assert(!ProtectedUpdateStaging.IsTrustedOwner(null));
+    Assert(!ProtectedUpdateStaging.IsTrustedOwner(identity.User));
+    Assert(ProtectedUpdateStaging.IsTrustedOwner(
+        new System.Security.Principal.SecurityIdentifier("S-1-5-32-544")));
+
+    // Klasör doğrudan kısıtlı izinlerle açılır; miras alınan izin kalmaz.
+    var root = CreateTemporaryDirectory();
+    var directory = Path.Combine(root, "protected");
+    ProtectedUpdateStaging.RestrictToAdministrators(directory);
+    Assert(Directory.Exists(directory));
+    var security = new DirectoryInfo(directory).GetAccessControl();
+    Assert(security.AreAccessRulesProtected);
+    Assert(security.GetAccessRules(true, true, typeof(System.Security.Principal.SecurityIdentifier)).Count == 2);
+    var inherited = new System.Security.AccessControl.DirectorySecurity();
+    inherited.SetAccessRuleProtection(isProtected: false, preserveInheritance: false);
+    new DirectoryInfo(directory).SetAccessControl(inherited);
+    Directory.Delete(directory);
+    Directory.Delete(root, recursive: true);
+    return Task.CompletedTask;
 }
 
 static Task LoopbackListenerReportsOwnerAsync()

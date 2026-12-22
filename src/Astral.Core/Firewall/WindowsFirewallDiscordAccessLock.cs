@@ -144,9 +144,10 @@ public sealed class WindowsFirewallDiscordAccessLock : IDiscordAccessLock
     }
 
     // Yönetici PowerShell'i kullanıcının Belgeler klasöründeki sahte bir
-    // NetSecurity modülünü otomatik yüklememeli.
-    private const string TrustedModulePathPrefix =
-        "$env:PSModulePath = Join-Path $PSHOME 'Modules'\n";
+    // NetSecurity modülünü otomatik yüklememeli. Satırda cmdlet yok: cmdlet
+    // çağrısı, yol değişmeden modül yükletirdi.
+    public const string TrustedModulePathPrefix =
+        "$env:PSModulePath = \"$PSHOME\\Modules\"\n";
 
     private async Task RunScriptAsync(
         string operation,

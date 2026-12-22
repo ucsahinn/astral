@@ -34,12 +34,7 @@ public static class ProtectedUpdateStaging
             versionDirectory,
             Guid.NewGuid().ToString("N"));
         RejectReparsePointsInExistingAncestors(directory);
-        Directory.CreateDirectory(directory);
-        RejectReparsePoint(directory);
-        if (restrictAccess)
-        {
-            RestrictToAdministrators(directory);
-        }
+        CreateDirectory(directory, restrictAccess);
         return directory;
     }
 
@@ -47,12 +42,23 @@ public static class ProtectedUpdateStaging
     {
         var fullPath = Path.GetFullPath(directory);
         RejectReparsePointsInExistingAncestors(fullPath);
-        Directory.CreateDirectory(fullPath);
-        RejectReparsePoint(fullPath);
+        CreateDirectory(fullPath, restrictAccess);
+    }
+
+    // Korumalı klasör izinleriyle birlikte doğar; önce herkese açık oluşturulup
+    // sonra kısıtlanmaz.
+    private static void CreateDirectory(string directory, bool restrictAccess)
+    {
         if (restrictAccess)
         {
-            RestrictToAdministrators(fullPath);
+            RestrictToAdministrators(directory);
         }
+        else
+        {
+            Directory.CreateDirectory(directory);
+        }
+
+        RejectReparsePoint(directory);
     }
 
     private static void RejectReparsePointsInExistingAncestors(string path)
@@ -93,6 +99,7 @@ public static class ProtectedUpdateStaging
         ArgumentException.ThrowIfNullOrWhiteSpace(directory);
         if (!OperatingSystem.IsWindows())
         {
+            Directory.CreateDirectory(directory);
             return;
         }
 
@@ -120,19 +127,34 @@ public static class ProtectedUpdateStaging
             PropagationFlags.None,
             AccessControlType.Allow));
 
-        var target = new DirectoryInfo(directory);
-        if (IsElevated() && !IsTrustedOwner(GetOwner(target)))
+        var elevated = IsElevated();
+        if (elevated)
         {
-            // Klasörü başka bir hesap önceden açmışsa ACL değişikliği yetmez: açık
-            // tuttuğu tanıtıcıyla izinleri geri alabilir. İçeriğe güvenilmez; klasör
-            // kenara alınır ve izinleri baştan verilmiş yeni bir klasör açılır.
+            // Sahip, izinleri her zaman geri değiştirebilir; bu yüzden hesap değil
+            // yönetici grubu sahip olur.
+            security.SetOwner(administrators);
+        }
+
+        var target = new DirectoryInfo(directory);
+        if (target.Exists && elevated && !IsTrustedOwner(GetOwner(target)))
+        {
+            // Yükseltilmemiş bir süreç klasörü önceden açmış. İçeriğe güvenilmez:
+            // yönetilen ağacın dışına alınır ve yeni klasör açılır.
+            RejectReparsePoint(target.FullName);
             Directory.Move(
                 target.FullName,
-                target.FullName + ".untrusted-" + Guid.NewGuid().ToString("N"));
+                Path.Combine(
+                    Environment.GetFolderPath(
+                        Environment.SpecialFolder.CommonApplicationData),
+                    "Astral.untrusted-" + Guid.NewGuid().ToString("N")));
+            target.Refresh();
+        }
+
+        if (!target.Exists)
+        {
             security.CreateDirectory(target.FullName);
-            target = new DirectoryInfo(directory);
             RejectReparsePoint(target.FullName);
-            if (!IsTrustedOwner(GetOwner(target)))
+            if (elevated && !IsTrustedOwner(GetOwner(target)))
             {
                 throw new InvalidOperationException(
                     "Astral veri klasörü güvenli biçimde oluşturulamadı.");
@@ -148,20 +170,10 @@ public static class ProtectedUpdateStaging
             .GetOwner(typeof(SecurityIdentifier)) as SecurityIdentifier;
 
     [SupportedOSPlatform("windows")]
-    internal static bool IsTrustedOwner(SecurityIdentifier? owner)
-    {
-        if (owner is null)
-        {
-            return false;
-        }
-
-        // Yükseltilmiş hesabın kendi açtığı klasörler de geçerlidir; ayrım başka
-        // hesaplara karşıdır.
-        using var identity = WindowsIdentity.GetCurrent();
-        return owner.IsWellKnown(WellKnownSidType.BuiltinAdministratorsSid)
-            || owner.IsWellKnown(WellKnownSidType.LocalSystemSid)
-            || (identity.User is { } user && owner.Equals(user));
-    }
+    internal static bool IsTrustedOwner(SecurityIdentifier? owner) =>
+        owner is not null
+        && (owner.IsWellKnown(WellKnownSidType.BuiltinAdministratorsSid)
+            || owner.IsWellKnown(WellKnownSidType.LocalSystemSid));
 
     [SupportedOSPlatform("windows")]
     private static bool IsElevated()

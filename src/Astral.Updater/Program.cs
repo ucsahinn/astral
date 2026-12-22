@@ -572,9 +572,19 @@ internal static class AstralUpdater
                     RetryFileOperation(() => File.Copy(item.Value, staged, overwrite: true));
                     ReplaceFile(staged, item.Key, log);
                 }
-                finally
+                catch
                 {
-                    File.Delete(staged);
+                    try
+                    {
+                        File.Delete(staged);
+                    }
+                    catch (Exception exception)
+                        when (exception is IOException or UnauthorizedAccessException)
+                    {
+                        log.Write("Could not remove staged file: " + exception.Message);
+                    }
+
+                    throw;
                 }
             }
             catch (Exception exception)

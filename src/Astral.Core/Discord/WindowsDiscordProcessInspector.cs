@@ -117,6 +117,7 @@ public sealed class WindowsDiscordProcessInspector : IDiscordProcessManager
                     "No trusted Discord installation was found.");
             }
 
+            cancellationToken.ThrowIfCancellationRequested();
             return await LaunchDiscordAsync(
                 installedLaunchSpecs,
                 "Discord açıldı.",
@@ -168,6 +169,7 @@ public sealed class WindowsDiscordProcessInspector : IDiscordProcessManager
                 }
                 catch (Exception exception)
                     when (exception is InvalidOperationException
+                        or TimeoutException
                         or System.ComponentModel.Win32Exception)
                 {
                     failures.Add($"{target.Process.Id}: {exception.Message}");
@@ -906,7 +908,9 @@ public sealed class WindowsDiscordProcessInspector : IDiscordProcessManager
         if (!process.HasExited)
         {
             process.Kill(entireProcessTree: true);
-            await process.WaitForExitAsync(cancellationToken);
+            // Sonlandırılamayan süreç işlemi sonsuza dek bekletmemeli.
+            await process.WaitForExitAsync(cancellationToken)
+                .WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
         }
     }
 

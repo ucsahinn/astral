@@ -326,6 +326,12 @@ public sealed class DiscordTunnelController : IAsyncDisposable
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         await _operationGate.WaitAsync(cancellationToken);
+        if (_disposed)
+        {
+            // Kapanışı beklerken gelen denetim PAC'i yeniden uygulamamalı.
+            _operationGate.Release();
+            throw new ObjectDisposedException(nameof(DiscordTunnelController));
+        }
 
         try
         {
